@@ -29,7 +29,9 @@ class SignPipelineTest {
     }
 
     @Test void cachedSigningRunsWithoutDeviceOrLoginAndCleansOnlyTrackedOutputs() throws Exception {
-        Path hap = Fixtures.hap(temporary.resolve("input.hap"), false); var options = Fixtures.options(temporary, hap, null, false, ""); Fixtures.metadata(options.work(), false, false);
+        Path hap = Fixtures.hap(temporary.resolve("input.hap"), false); var options = Fixtures.options(temporary, hap, null, false, "");
+        var metadata = Fixtures.metadata(options.work(), false, false); metadata.addProperty("creation_date", "2000-01-01");
+        Json.write(options.work().resolve("metadata.json"), metadata);
         Files.createDirectories(options.outputDirectory()); Path old = options.outputDirectory().resolve("old.hap"), unrelated = options.outputDirectory().resolve("user.hap");
         Files.writeString(old, "previous"); Files.writeString(unrelated, "user-owned");
         Json.write(options.outputDirectory().resolve(".hapsign-signed-haps.json"), Json.object("generated_haps", java.util.List.of("old.hap")));

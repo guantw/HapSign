@@ -72,7 +72,9 @@ hapsign inspect --hap app.hap --enable-capability --json
 
 迁移命令不登录、不联网、不申请或删除证书，只原子补充能力模式并把已存在的材料路径
 规范为绝对路径；首次修改前会在同目录保留
-`metadata.json.pre-capability-migration.bak`。如果缓存不是当天创建、材料缺失、已声明
+`metadata.json.pre-capability-migration.bak`。创建日期不限制迁移；证书和 Profile 均须
+剩余有效期高于各自总有效期的 20%，且距离失效至少 24 小时。如果有效期无法读取、
+尚未生效、达到刷新阈值、材料缺失、已声明
 不同模式、包名不匹配或 UDID 无效，命令会失败而不会覆盖。无法确认旧 Profile 类型时
 不要猜，使用第一种刷新方式。
 
@@ -98,7 +100,7 @@ hapsign sign --hap app.hap --browser system
 `signing_files/`。Java 应用包默认使用应用目录：macOS 为 .app 所在目录，Windows/Linux
 为应用镜像根目录；直接运行 JAR 时默认使用 JAR 所在目录，也可用
 `-Dhapsign.home=<目录>` 指定。默认产物位于该目录的 `signed_haps/`，旧数据不会自动搬迁。
-如果新目录尚无对应状态，而旧 `~/.hapsign` 中仍有 Token 或当日可用材料，
+如果新目录尚无对应状态，而旧 `~/.hapsign` 中仍有 Token 或符合有效期复用条件的材料，
 `inspect` 会返回本编号。仅发现 Token 时这是非破坏性迁移提示；发现可复用签名材料时
 才会标记 `destructive: true` 和 `requires_user_decision: true`。忽略后者继续签名可能
 重新生成本地密钥，并删除、替换账号下的同名远端调试证书。

@@ -8,7 +8,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,8 +54,10 @@ final class Migrations {
             if (!Files.isRegularFile(state.resolve(".token_cache.json")) && Files.isRegularFile(legacy.resolve(".token_cache.json"))) found.add("token_cache");
             Path oldMetadata = legacy.resolve(bundle).resolve("metadata.json");
             JsonObject old = readMetadata(oldMetadata);
-            if (!Files.isRegularFile(work.resolve("metadata.json")) && old != null && LocalDate.now().toString().equals(Json.string(old, "creation_date"))
-                    && bundle.equals(Json.string(old, "bundle_name")) && artifacts(oldMetadata, old, paths) != null) found.add("signing_materials");
+            if (!Files.isRegularFile(work.resolve("metadata.json")) && old != null && bundle.equals(Json.string(old, "bundle_name"))) {
+                Map<String, Path> materials = artifacts(oldMetadata, old, paths);
+                if (materials != null && SigningValidity.reusable(materials.get("cer_path"), materials.get("p7b_path"))) found.add("signing_materials");
+            }
             if (!found.isEmpty()) {
                 JsonObject warning = entries.get(2).getAsJsonObject().deepCopy();
                 warning.addProperty("applicable", true); warning.addProperty("destructive", found.contains("signing_materials"));
@@ -67,7 +68,9 @@ final class Migrations {
         }
         Path metadata = work.resolve("metadata.json");
         JsonObject value = readMetadata(metadata);
-        if (value == null || !LocalDate.now().toString().equals(Json.string(value, "creation_date")) || artifacts(metadata, value, paths) == null) return warnings;
+        if (value == null) return warnings;
+        Map<String, Path> materials = artifacts(metadata, value, paths);
+        if (materials == null || !SigningValidity.reusable(materials.get("cer_path"), materials.get("p7b_path"))) return warnings;
         List<String> reasons = new ArrayList<>();
         Boolean effective = booleanField(value, "enable_capability");
         Boolean requested = value.has("requested_enable_capability") ? booleanField(value, "requested_enable_capability") : effective;
@@ -90,10 +93,11 @@ final class Migrations {
     static JsonObject migrate(AppPaths paths, Path metadata, String bundle, boolean capability) throws IOException {
         JsonObject value = Json.read(metadata);
         if (!bundle.equals(Json.string(value, "bundle_name"))) throw new IllegalArgumentException("旧缓存包名与输入 HAP 不匹配");
-        if (!LocalDate.now().toString().equals(Json.string(value, "creation_date"))) throw new IllegalArgumentException("旧缓存不是当天创建，无法迁移复用");
         if (!Diagnostics.validUdid(Json.string(value, "udid"))) throw new IllegalArgumentException("旧缓存缺少有效设备 UDID");
         Map<String, Path> artifacts = artifacts(metadata, value, paths);
         if (artifacts == null) throw new IllegalArgumentException("旧缓存签名材料缺失");
+        if (!SigningValidity.reusable(artifacts.get("cer_path"), artifacts.get("p7b_path")))
+            throw new IllegalArgumentException("旧缓存证书或 Profile 已达到刷新阈值，或无法读取有效期，无法迁移复用");
         Boolean effective = booleanField(value, "enable_capability");
         Boolean requested = value.has("requested_enable_capability") ? booleanField(value, "requested_enable_capability") : effective;
         if (effective != null && effective != capability) throw new IllegalArgumentException("缓存已声明其他能力模式，不会自动覆盖");

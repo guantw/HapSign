@@ -47,6 +47,17 @@ Interpret doctor capabilities separately:
   process working directory. Report relevant entries from `breaking_changes`
   when upgrading an existing installation.
 
+## Signing material reuse
+
+Signing materials are not limited to their creation day. HapSign reads the
+application certificate and Profile validity periods separately. It renews the
+materials during signing if either has at most 20% of its original lifetime
+remaining or expires in less than 24 hours. Exactly 24 hours remains reusable
+when the remaining fraction is above 20%. Expired, not-yet-valid, or unreadable
+validity periods cannot be reused. Cache warnings and migration use the same
+rule; bundle, capability mode, device UDID, and material-file checks still apply.
+Do not force refresh merely because `creation_date` is from an earlier day.
+
 ## Safe agent workflow
 
 1. Inspect the input without logging in, connecting a device, or changing it:

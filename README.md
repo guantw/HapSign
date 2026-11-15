@@ -46,7 +46,8 @@ hapsign deploy --hap app.hap --serial <serial> --json
 
 - `--output` 指定精确输出，优先于 `--output-dir`；覆盖已有精确输出须传入 `--overwrite-output`，不能覆盖输入 HAP。
 - 签名先写临时文件，成功后发布；失败保留旧产物。默认目录仅清理清单记录的旧 HAP，保留其他文件。
-- 当天材料按包名、请求能力模式、有效 UDID 和材料文件复用。显式 serial 会先读取设备 UDID。
+- 签名材料按包名、请求能力模式、有效 UDID 和材料文件复用，不受创建日期或跨日影响。显式 serial 会先读取设备 UDID。
+- 分别读取应用签名证书和 Profile 的实际起止时间；任一材料剩余有效期不高于总有效期的 20%，或距离失效不足 24 小时，就重新申请。恰好剩余 24 小时且比例高于 20% 时仍可复用；失效、尚未生效或有效期无法读取的材料不复用。
 - `--enable-capability` 尝试 Real Profile；未找到对应 AGC HarmonyOS 应用时回退普通 Test Profile，分别报告请求和实际模式。
 - Token 持续复用，服务端拒绝后尝试刷新；`--refresh-token` 重新登录并刷新材料，`--refresh-signing` 仅刷新材料。
 - 原有配置、Token、metadata 和产物清单格式继续使用。数据不自动搬迁，可用 `--state-dir`、`--work-dir` 指向原目录。

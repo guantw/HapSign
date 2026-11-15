@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Signing material reuse
+
+- 签名材料不再按创建日期失效，改为读取应用签名证书和 Profile 的实际有效期。
+- 任一材料剩余有效期不高于总有效期的 20%，或距离失效不足 24 小时，下一次签名会重新申请；失效、尚未生效或无法读取有效期时也不复用。
+- 旧缓存提示和迁移使用相同有效期规则，保留包名、能力模式、设备 UDID 和文件完整性校验。
+
 ### Java desktop migration
 
 - UI、业务和 CLI 迁移到 Java 21，桌面使用 Swing + FlatLaf。

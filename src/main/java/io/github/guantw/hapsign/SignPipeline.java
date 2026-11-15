@@ -69,7 +69,7 @@ final class SignPipeline {
                 JsonObject cached = options.refreshToken() || options.refreshSigning() ? null : cachedMetadata();
                 if (cached != null) {
                     p12 = Path.of(Json.string(cached, "p12_path")); cer = Path.of(Json.string(cached, "cer_path")); p7b = Path.of(Json.string(cached, "p7b_path"));
-                    log.info("复用当天签名材料");
+                    log.info("复用有效签名材料");
                 } else {
                     if (udid.isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
                     authentication = new Authentication(paths, options.state(), cancellation, log, events);
@@ -131,7 +131,7 @@ final class SignPipeline {
         if (!Files.isRegularFile(metadata)) return null;
         try {
             JsonObject value = Json.read(metadata);
-            if (!LocalDate.now().toString().equals(Json.string(value, "creation_date")) || !options.bundle().equals(Json.string(value, "bundle_name"))) return null;
+            if (!options.bundle().equals(Json.string(value, "bundle_name"))) return null;
             if (!value.has("enable_capability") || !value.get("enable_capability").isJsonPrimitive() || !value.getAsJsonPrimitive("enable_capability").isBoolean()) return null;
             boolean effective = value.get("enable_capability").getAsBoolean();
             var requested = value.has("requested_enable_capability") ? value.get("requested_enable_capability") : value.get("enable_capability");
@@ -142,6 +142,7 @@ final class SignPipeline {
             if (!Diagnostics.validUdid(cachedUdid) || !udid.isEmpty() && !udid.equalsIgnoreCase(cachedUdid)) return null;
             for (String name : List.of("p12_path", "cer_path", "p7b_path"))
                 if (Json.string(value, name).isEmpty() || !Files.isRegularFile(Path.of(Json.string(value, name)))) return null;
+            if (!SigningValidity.reusable(Path.of(Json.string(value, "cer_path")), Path.of(Json.string(value, "p7b_path")))) return null;
             udid = cachedUdid; capability = effective; return value;
         } catch (IOException | RuntimeException e) { return null; }
     }

@@ -10,6 +10,7 @@ HapSign 源码使用 MIT License。以下独立组件保留各自许可，不因
 | Gson 2.13.2 | JSON | Apache-2.0 |
 | picocli 4.7.7 | CLI 参数解析 | Apache-2.0 |
 | JNA / JNA Platform 5.17.0 | Windows DPAPI | LGPL-2.1-or-later OR Apache-2.0 |
+| Bouncy Castle PKIX / provider / utilities 1.87 | 读取 CMS Profile 的有效期 | MIT |
 | Error Prone annotations 2.41.0 | Gson 传递注解依赖 | Apache-2.0 |
 
 构建依赖还包括 Maven Wrapper 和 JUnit；它们不进入运行时依赖目录。打包器会把运行时 JAR 内随附的 LICENSE、NOTICE、COPYING 等文件复制到应用 licenses/java/，并保留原 JAR。Java 版不再分发 Python、Qt、PySide6、PyInstaller 或 Playwright。

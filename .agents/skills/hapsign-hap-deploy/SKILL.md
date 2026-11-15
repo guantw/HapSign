@@ -23,6 +23,12 @@ hapsign devices list --connected-only --json
 When deployment needs a Real Profile/system_basic, pass `--enable-capability`
 to both `inspect` and `deploy` so cache compatibility is evaluated consistently.
 
+Signing materials can be reused across days. HapSign renews them when either
+the application certificate or Profile has at most 20% of its original lifetime
+remaining or expires in less than 24 hours. Exactly 24 hours is reusable only
+when the remaining fraction is above 20%. Do not force refresh based on
+`creation_date`; expired, not-yet-valid, or unreadable validity cannot be reused.
+
 - Require `capabilities.device.ok`; also require `capabilities.signing.ok` for
   an unsigned HAP.
 - If `migration_warnings` contains an item with `destructive=true` and
