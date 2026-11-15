@@ -2,8 +2,8 @@
 
 本文描述 agent 如何在 Windows、Linux 和 macOS 上半自动完成 HAP 调试签名。账号
 密码、验证码和二次验证始终由用户在浏览器中完成；agent 不需要也不应读取这些信息。
-源码安装后的命令名是 `hapsign`；便携版使用 `hapsign-cli.exe`（Windows）或
-`./hapsign-cli`（Linux/macOS），其余参数和结果完全相同。
+Java 应用包使用根目录的 `hapsign.cmd`（Windows）或 `./hapsign`（Linux/macOS）。
+源码构建后可用 `java -jar <build-dir>/hapsign-0.1.0.jar`，其余参数和结果相同。
 
 ## 认证规格边界与验证范围
 
@@ -13,7 +13,7 @@
 桌面”不表示整个认证过程不需要浏览器。已有且仍被服务端接受的 Token 缓存可以直接
 复用，此时本次调用不需要打开浏览器。
 
-源码 CLI 的用户可见真实登录已在以下环境验证：
+以下真实登录记录来自 Java 迁移前的实现，不是当前 Java 版本的验收证据：
 
 - Windows 11 专业版 64 位：`auto` 启动隔离 Edge，完成 loopback 回调、Token 换取、
   DPAPI 缓存和缓存复用

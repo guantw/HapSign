@@ -1,78 +1,26 @@
 # Third-party notices
 
-HapSign 自身的源代码使用 [MIT License](LICENSE)。本文件说明源码依赖及便携版
-可能包含的第三方组件；第三方组件不因被 HapSign 使用或打包而改用 MIT License。
+HapSign 源码使用 MIT License。以下独立组件保留各自许可，不因与 HapSign 一起打包而改用 MIT。
 
-## Python 与桌面运行时
+## Java 应用依赖
 
-| 组件 | 用途 | 上游许可 |
+| 组件 | 用途 | 许可 |
 | --- | --- | --- |
-| Python | 应用运行时 | Python Software Foundation License |
-| PySide6 Essentials / Shiboken6 / Qt | 桌面界面 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only，或 Qt 商业许可 |
-| Playwright for Python / Playwright driver | 控制登录浏览器 | Apache-2.0 |
-| greenlet | Playwright 运行时传递依赖 | MIT |
-| pyee | Playwright 运行时传递依赖 | MIT |
-| Requests | HTTPS 客户端 | Apache-2.0 |
-| urllib3 | HTTPS 连接 | MIT |
-| certifi | CA 证书集合 | MPL-2.0 |
-| charset-normalizer | 文本编码检测 | MIT |
-| idna | 国际化域名处理 | BSD-3-Clause |
-| PyInstaller bootloader | 生成可执行文件 | GPL-2.0-or-later，带允许分发生成程序的特殊例外 |
+| FlatLaf 3.8 | Swing 外观 | Apache-2.0 |
+| Gson 2.13.2 | JSON | Apache-2.0 |
+| picocli 4.7.7 | CLI 参数解析 | Apache-2.0 |
+| JNA / JNA Platform 5.17.0 | Windows DPAPI | LGPL-2.1-or-later OR Apache-2.0 |
+| Error Prone annotations 2.41.0 | Gson 传递注解依赖 | Apache-2.0 |
 
-便携版以独立动态库的方式携带未修改的 Qt/PySide6 运行库，选择 LGPL-3.0
-路径进行分发。接收者可以用 ABI 兼容的修改版动态库替换
-`_internal/PySide6/` 中相应文件；HapSign 不对调试这种修改施加额外限制。Qt 的
-版权、商标和许可仍归各权利人所有。
+构建依赖还包括 Maven Wrapper 和 JUnit；它们不进入运行时依赖目录。打包器会把运行时 JAR 内随附的 LICENSE、NOTICE、COPYING 等文件复制到应用 licenses/java/，并保留原 JAR。Java 版不再分发 Python、Qt、PySide6、PyInstaller 或 Playwright。
 
-构建脚本会把当前构建环境中上述 Python distribution 随附的 LICENSE、COPYING
-和 NOTICE 文件复制到便携包的 `licenses/python/`。Playwright 自带的 driver
-许可及第三方声明也保留在 `_internal/playwright/driver/`。兼容包如果包含
-Chromium，还必须保留该目录内 Playwright/Chromium 的第三方声明。
+## Java runtime 与签名工具
 
-## 便携工具链
+- Java / keytool：使用构建时所选 JDK，经 jlink 生成。保留 runtime 的 legal/，以及 licenses/jdk/ 中的发行版许可证和 release 文件。OpenJDK 的主体许可为 GPL-2.0 WITH Classpath-exception-2.0，模块内其他声明仍适用。
+- HDC / hap-sign-tool：保留 SDK NOTICE 和工具自带许可；公开工具链的来源及固定哈希见 toolchain.lock.json。
+- libusb_shared：保留对应 LGPL 声明及 prepared 工具链 licenses/libusb-source/ 下的源码、补丁与构建配置。
+- 可选 Chromium：必须保留所提供浏览器的完整运行文件、许可证和第三方声明；默认包不携带浏览器。
 
-Windows/Linux x64 正式便携版从 `toolchain.lock.json` 锁定的公开上游准备：
+prepared 工具链中的旧 runtime 不进入最终包。最终 runtime 由本次 --jdk 生成，其来源不能仅依据 prepared 目录的历史 JDK 记录判断。本机 SDK 开发包会标记为本机来源，不等于通过锁文件校验的公开发行包。
 
-| 组件 | 当前版本/来源 | 许可 |
-| --- | --- | --- |
-| Java、keytool | Eclipse Temurin 21，经 `jlink` 生成 | GPL-2.0-only WITH Classpath-exception-2.0；各模块可能另有随附许可 |
-| HDC | OpenHarmony 公共 SDK 6.1.0.31 | 以 SDK NOTICE 和上游仓库为准，主体为 Apache-2.0 |
-| hap-sign-tool | OpenHarmony 公共 SDK 6.1.0.31 | Apache-2.0 及 JAR 内随附第三方许可 |
-| libusb_shared | OpenHarmony 公共 SDK 内的 libusb 1.0.28 | LGPL-2.1-or-later |
-
-构建脚本会保留：
-
-- `resources/toolchain/<platform>/runtime/legal/`；
-- OpenHarmony 公共 SDK 的完整 `NOTICE.txt`；
-- 下载地址、版本及 SHA-256 的 `PROVENANCE.txt` 和 `toolchain.lock.json`；
-- `licenses/libusb-source/` 中与 libusb 动态库对应的 OpenHarmony libusb 完整源码快照、
-  补丁、构建配置和 LGPL 文本。
-
-HapSign 的 MIT 许可只覆盖本项目自身代码，不覆盖这些独立组件。接收者可以按各组件
-许可证替换或重新构建它们。源码快照的固定来源和哈希见
-`third_party/libusb/README.md`。
-
-`--allow-deveco-toolchain` 仍可为兼容排障从本机 DevEco 复制工具；此模式的
-`PROVENANCE.txt` 会标识本机来源，不属于上述可审计正式构建，不应直接上传公开
-Release。`--skip-toolchain` 则完全不包含这些工具。
-
-详细发布门禁见 [docs/OPEN_SOURCE_RELEASE.md](docs/OPEN_SOURCE_RELEASE.md)。
-
-## 参考实现
-
-HAP 签名块格式、HDC 行为和 hap-sign-tool 调用方式参考或对齐了 OpenHarmony 的
-`developtools_hapsigner` 与 `developtools_hdc` 项目。上游项目以各自仓库中的
-LICENSE 为准，主要采用 Apache-2.0：
-
-- <https://gitee.com/openharmony/developtools_hapsigner>
-- <https://gitee.com/openharmony/developtools_hdc>
-
-如果后续从这些或其他开源仓库复制、移植了具体代码，而不只是依据公开格式重新实现，
-必须在提交时记录来源文件、commit、修改内容和许可证。不得把不兼容许可证覆盖的代码
-直接标成 HapSign 的 MIT 代码。
-
-## 商标与非隶属关系
-
-HarmonyOS、OpenHarmony、HUAWEI、DevEco Studio、Qt、Python、Chromium、
-Microsoft Edge 和 Google Chrome 是各自权利人的商标或名称。本项目对这些名称的
-使用仅用于描述兼容性和依赖关系，不表示隶属、授权、认可或背书。
+HapSign 的 MIT 许可只覆盖项目自身代码。详细发行检查见 docs/OPEN_SOURCE_RELEASE.md。HarmonyOS、OpenHarmony、HUAWEI、DevEco Studio、Java、Chromium、Microsoft Edge、Google Chrome 等名称属于各自权利人；兼容性描述不表示隶属或背书。

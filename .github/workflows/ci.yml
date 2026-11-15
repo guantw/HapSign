@@ -9,26 +9,49 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  java:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
-        python-version: ["3.11", "3.12", "3.13"]
-
     runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Verify and package
+        shell: pwsh
+        run: |
+          if ($IsWindows) { .\mvnw.cmd -B verify } else { ./mvnw -B verify }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java scripts/Package.java --skip-toolchain --output-dir "$env:RUNNER_TEMP/hapsign-image"
+          exit $LASTEXITCODE
+      - name: Check packaged CLI
+        shell: pwsh
+        run: |
+          if ($IsWindows) { & "$env:RUNNER_TEMP/hapsign-image/hapsign.cmd" --version }
+          else { & "$env:RUNNER_TEMP/hapsign-image/hapsign" --version }
+          exit $LASTEXITCODE
+      - name: Check GUI on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a "$RUNNER_TEMP/hapsign-image/hapsign" --smoke-test
+      - name: Check GUI on macOS and Windows
+        if: runner.os != 'Linux'
+        shell: pwsh
+        run: |
+          if ($IsWindows) { & "$env:RUNNER_TEMP/hapsign-image/hapsign.cmd" --smoke-test }
+          else { & "$env:RUNNER_TEMP/hapsign-image/hapsign" --smoke-test }
+          exit $LASTEXITCODE
 
+  toolchain-preparer:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-      - name: Install project and development tools
-        run: python -m pip install -e ".[dev]"
-      - name: Lint
-        run: python -m ruff check .
-      - name: Check formatting
-        run: python -m ruff format --check .
-      - name: Test
-        run: python -m pytest --cov --cov-report=term-missing
+          python-version: "3.11"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest tests/test_prepare_toolchain.py

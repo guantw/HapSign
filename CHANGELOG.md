@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### Java desktop migration
+
+- UI、业务和 CLI 迁移到 Java 21，桌面使用 Swing + FlatLaf。
+- 使用 Java HTTP/WebSocket 直接控制隔离的 Edge/Chrome 登录会话，移除 Python、Qt、Playwright 和 PyInstaller 运行链。
+- 保留现有 CLI/JSON、Token 和签名材料缓存格式、精确输出保护及任务取消行为。
+- Maven、jlink 和 jpackage 生成本机应用镜像，应用与签名工具共用一份 Java runtime；公开工具链下载脚本仍为可选构建工具。
+
 ### Breaking changes
 
 - `HAPSIGN-BREAKING-001`：旧签名缓存缺少或切换能力模式、包名不匹配或设备 UDID

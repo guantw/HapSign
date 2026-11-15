@@ -1,1 +1,2 @@
--e .[dev]
+# Optional public-toolchain downloader tests only; the application uses Maven.
+pytest>=8,<9

@@ -25,8 +25,8 @@ body:
         - Windows Chromium 兼容包
         - Linux 便携包
         - macOS 便携包
-        - Python 源码 GUI（Windows/Linux/macOS）
-        - Python CLI（Windows/Linux/macOS）
+        - Java Swing 桌面版（Windows/Linux/macOS）
+        - Java CLI（Windows/Linux/macOS）
         - 其他
     validations:
       required: true

@@ -65,7 +65,11 @@
           "java.scripting",
           "java.sql",
           "jdk.crypto.ec",
-          "jdk.unsupported"
+          "jdk.unsupported",
+          "java.logging",
+          "java.net.http",
+          "jdk.httpserver",
+          "jdk.charsets"
         ]
       }
     },
@@ -134,7 +138,11 @@
           "java.scripting",
           "java.sql",
           "jdk.crypto.ec",
-          "jdk.unsupported"
+          "jdk.unsupported",
+          "java.logging",
+          "java.net.http",
+          "jdk.httpserver",
+          "jdk.charsets"
         ]
       }
     }

@@ -27,6 +27,8 @@ output/
 reverse/
 
 # IDE
+target/
+*.class
 .idea/
 .vscode/
 *.swp
@@ -40,3 +42,4 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 .bitfun/
+.openbitfun/

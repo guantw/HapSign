@@ -5,7 +5,8 @@
 * OpenHarmony 6.1 公共 SDK 中的 HDC、libusb 和 hap-sign-tool；
 * Eclipse Temurin 21 JDK，经 jlink 缩成仅供 HapSign 使用的运行时。
 
-缓存和输出默认都位于被 Git 忽略的 ``build/``，不会把大型 SDK 加进源码仓库。
+缓存和输出默认位于用户目录的 ``.cache/hapsign/``，不会写入源码仓库。
+本脚本仅供维护者下载公开工具链；Java 应用及发布包不依赖 Python。
 """
 
 from __future__ import annotations
@@ -30,8 +31,8 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOCK_PATH = PROJECT_ROOT / "toolchain.lock.json"
-DEFAULT_CACHE_DIR = PROJECT_ROOT / "build" / "toolchain-cache"
-DEFAULT_OUTPUT_ROOT = PROJECT_ROOT / "build" / "toolchain-prepared"
+DEFAULT_CACHE_DIR = Path.home() / ".cache" / "hapsign" / "toolchain-cache"
+DEFAULT_OUTPUT_ROOT = Path.home() / ".cache" / "hapsign" / "toolchain-prepared"
 DOWNLOAD_CHUNK_SIZE = 4 * 1024 * 1024
 
 
@@ -548,7 +549,7 @@ def main() -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        help="输出目录；默认 build/toolchain-prepared/<platform>",
+        help="输出目录；默认 ~/.cache/hapsign/toolchain-prepared/<platform>",
     )
     parser.add_argument(
         "--sdk-archive",

@@ -14,13 +14,13 @@ production-release signing.
 Prefer, in order:
 
 1. The path in `HAPSIGN_CLI`.
-2. The complete portable package in the current HapSign repository:
-   `dist/HapSign/hapsign-cli.exe` on Windows or
-   `dist/HapSign/hapsign-cli` on Linux/macOS.
-3. A `hapsign` source-install command on `PATH`.
+2. A complete Java application package: use `hapsign.cmd` at its root on
+   Windows or `hapsign` at its root on Linux/macOS.
+3. A `hapsign` launcher on `PATH`.
 4. A complete portable folder supplied by the user.
 
-Do not use a copied standalone executable without its sibling `resources/`.
+Do not use a copied standalone launcher without its complete application image,
+Java runtime, libraries, and resources.
 Resolve the CLI, input HAP, and output HAP to absolute paths. For portable
 builds, run with the CLI parent directory as the working directory so older
 builds also keep caches beside the application. If no usable CLI exists, report
@@ -94,8 +94,9 @@ Interpret doctor capabilities separately:
    `auto` uses an isolated Edge/Chrome context in a visible desktop session.
    In SSH, CI, or a headless Linux session it emits an `auth_required` event
    instead of launching an invisible browser. `system_controlled` forces the isolated
-   browser, `system` uses the user's normal browser profile, and `playwright`
-   explicitly prefers bundled Chromium.
+   browser, `system` uses the user's normal browser profile, and `bundled`
+   prefers an optional bundled Chromium. `playwright` remains a compatibility
+   alias for `bundled`; the Java application does not load Playwright.
 
    A first-time login or reauthentication after cache rejection does not support
    a completely browserless, terminal-only flow. An external flow removes the
@@ -104,10 +105,11 @@ Interpret doctor capabilities separately:
    A cached token that the service still accepts can be reused without opening a
    browser for that invocation.
 
-   Real user-visible source CLI login has been verified on Windows 11 Pro 64-bit
+   Before the Java migration, real user-visible source CLI login was verified on Windows 11 Pro 64-bit
    with isolated Edge, and Ubuntu 24.04.4 LTS x86_64 under WSL2 with the Windows
    default browser. This covers the login page, loopback callback, token exchange,
-   and platform cache reuse. Do not extend that claim to native Linux or remote
+   and platform cache reuse in that earlier implementation. These are not acceptance
+   results for the Java version. Do not extend that claim to native Linux or remote
    SSH, macOS, GUI, USB, signing, or installation without separate validation.
 
    If persistent locations matter, pass absolute `--state-dir` and either an
@@ -164,18 +166,19 @@ Interpret doctor capabilities separately:
 
 ## Authorization diagnostics
 
-Keep logs at a nonsensitive level and use stage markers:
+Keep sensitive logging disabled and use the Java implementation's stage markers:
 
-- No `[callback]` entry: the browser did not reach the loopback callback;
-  check browser mode and local-network access.
+- `等待华为账号授权` means the loopback server is waiting. The Java callback
+  handler does not emit the old `[callback]` messages; their absence does not
+  establish that the callback failed.
 - `auth_required` with `method: ssh_loopback` or `loopback_forwarding`: verify
   the local and remote forwarded ports are identical and the browser is on the
   forwarding computer.
-- Callback POST/GET without `授权回调校验成功`: inspect the redacted CSRF or
-  parameter error.
-- Callback validation succeeded: browser spinning or subsequent
-  `net::ERR_ABORTED` requests are usually page shutdown after the callback;
-  investigate token exchange or later pipeline stages instead.
+- With `--verbose`, `[http]` entries show the redacted host/path, status, and
+  response size. Token-exchange requests follow a validated callback; inspect
+  network errors there separately from browser startup or authorization timeout.
+- `登录成功` confirms token exchange and cache persistence. Subsequent signing
+  failures belong to the reported pipeline stage, not to browser authorization.
 - A Windows DPAPI cache decryption failure should trigger a fresh user login.
   Linux/macOS token caches are plaintext files restricted to mode `0o600`; do
   not place them in shared or cloud-synced storage. Do not delete signing state

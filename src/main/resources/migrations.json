@@ -1,0 +1,76 @@
+[
+  {
+    "id": "HAPSIGN-BREAKING-001",
+    "introduced_in": "unreleased",
+    "destructive": true,
+    "decision": "accepted",
+    "compatibility_strategy": "configuration-and-explicit-migration",
+    "compatibility_options": [
+      "--enable-capability",
+      "migrate-cache",
+      "backup-and-refresh"
+    ],
+    "summary": "旧签名缓存不满足新的安全一致性校验时不再自动复用",
+    "impact": "缺少或切换能力模式、包名不匹配或设备 UDID 无效时会重新申请材料；生成同名密钥库时会替换本地 .p12，申请证书时可能删除并替换远端同名调试证书。",
+    "remediation": "让 inspect 与 sign/deploy 使用一致的 --enable-capability；缺少能力模式时可在确认旧 Profile 类型后运行 migrate-cache，否则先备份再允许刷新。",
+    "docs": "docs/MIGRATIONS.md#hapsign-breaking-001"
+  },
+  {
+    "id": "HAPSIGN-BREAKING-002",
+    "introduced_in": "unreleased",
+    "destructive": false,
+    "decision": "accepted",
+    "compatibility_strategy": "configuration",
+    "compatibility_options": [
+      "--browser system",
+      "HAPSIGN_BROWSER=system"
+    ],
+    "summary": "CLI 默认浏览器由 system 改为 auto",
+    "impact": "桌面授权优先使用隔离浏览器；SSH、CI 或无桌面 Linux 会话改为外部浏览器交接。",
+    "remediation": "需要原行为时传入 --browser system，或设置 HAPSIGN_BROWSER=system。",
+    "docs": "docs/MIGRATIONS.md#hapsign-breaking-002"
+  },
+  {
+    "id": "HAPSIGN-BREAKING-003",
+    "introduced_in": "unreleased",
+    "destructive": true,
+    "decision": "accepted",
+    "compatibility_strategy": "configuration",
+    "compatibility_options": [
+      "--state-dir/--output-dir",
+      "HAPSIGN_SIGNING_DIR/HAPSIGN_SIGNED_HAPS_DIR"
+    ],
+    "summary": "CLI 默认状态和产物改用应用配置目录",
+    "impact": "旧版使用的 ~/.hapsign 及更早版本工作目录中的缓存不会自动搬迁，默认产物位置也会变化；继续签名可能重新生成密钥并替换远端同名调试证书。",
+    "remediation": "使用 --state-dir/--output-dir 恢复原路径，或通过 HAPSIGN_SIGNING_DIR/HAPSIGN_SIGNED_HAPS_DIR 持久配置。",
+    "docs": "docs/MIGRATIONS.md#hapsign-breaking-003"
+  },
+  {
+    "id": "HAPSIGN-BREAKING-004",
+    "introduced_in": "unreleased",
+    "destructive": false,
+    "decision": "accepted",
+    "compatibility_strategy": "migration-only",
+    "compatibility_options": [
+      "--json with stderr diagnostics"
+    ],
+    "summary": "CLI 普通输出和日志流已分离",
+    "impact": "依赖旧标准输出日志文本的脚本需要调整解析方式。",
+    "remediation": "自动化调用应使用 --json，并按退出码及 ok 字段判断结果。",
+    "docs": "docs/MIGRATIONS.md#hapsign-breaking-004"
+  },
+  {
+    "id": "HAPSIGN-BREAKING-005",
+    "introduced_in": "unreleased",
+    "destructive": false,
+    "decision": "accepted",
+    "compatibility_strategy": "migration-only",
+    "compatibility_options": [
+      "explicit subcommands"
+    ],
+    "summary": "CLI 改为显式子命令接口",
+    "impact": "旧的 hapsign --hap ...、--doctor、--inspect 和 --sign-only 调用不再解析。",
+    "remediation": "改用 doctor、inspect、migrate-cache、sign、deploy 或 install 子命令；设备安装命令必须显式传入 --serial。",
+    "docs": "docs/MIGRATIONS.md#hapsign-breaking-005"
+  }
+]

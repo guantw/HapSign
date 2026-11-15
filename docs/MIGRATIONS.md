@@ -93,11 +93,12 @@ hapsign sign --hap app.hap --browser system
 
 ## HAPSIGN-BREAKING-003
 
-最新 master 的 PR #5 默认把 CLI 状态和签名产物放在
+旧版 CLI 默认把状态和签名产物放在
 `~/.hapsign/<bundle_name>/`；更早的源码 CLI 则使用进程当前工作目录下的相对
-`signing_files/`。新版默认使用应用目录（冻结版本为可执行文件所在目录，源码运行时为
-仓库根目录），并把默认产物放在应用目录的 `signed_haps/`。旧目录不会自动搬迁。
-如果新目录尚无对应状态，而 PR #5 的 `~/.hapsign` 中仍有 Token 或当日可用材料，
+`signing_files/`。Java 应用包默认使用应用目录：macOS 为 .app 所在目录，Windows/Linux
+为应用镜像根目录；直接运行 JAR 时默认使用 JAR 所在目录，也可用
+`-Dhapsign.home=<目录>` 指定。默认产物位于该目录的 `signed_haps/`，旧数据不会自动搬迁。
+如果新目录尚无对应状态，而旧 `~/.hapsign` 中仍有 Token 或当日可用材料，
 `inspect` 会返回本编号。仅发现 Token 时这是非破坏性迁移提示；发现可复用签名材料时
 才会标记 `destructive: true` 和 `requires_user_decision: true`。忽略后者继续签名可能
 重新生成本地密钥，并删除、替换账号下的同名远端调试证书。
@@ -114,7 +115,7 @@ hapsign sign --hap app.hap --browser system
 `HAPSIGN_DATA_DIR` 保持兼容：它仍表示应用数据根目录，签名状态位于其
 `signing_files/` 子目录。`doctor --json` 的 `paths` 会给出本次解析后的绝对路径。
 
-若要恢复 PR #5 的用户主目录方案，显式传入原状态和产物路径即可：
+若要恢复旧用户主目录方案，显式传入原状态和产物路径即可：
 
 ```bash
 hapsign sign --hap app.hap --state-dir ~/.hapsign \
