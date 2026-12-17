@@ -82,9 +82,9 @@ final class HuaweiApi {
         return apps.isEmpty() ? null : apps.get(0).getAsJsonObject();
     }
 
-    JsonObject findCertificate(String team, String name) throws Exception {
+    JsonObject findCertificate(String team, String field, String value) throws Exception {
         for (var cert : Json.array(request("GET", Config.API_CERT_LIST, team, null, false), "certList")) {
-            if (name.equals(Json.string(cert.getAsJsonObject(), "certName"))) return cert.getAsJsonObject();
+            if (value.equals(Json.string(cert.getAsJsonObject(), field))) return cert.getAsJsonObject();
         }
         return null;
     }
@@ -109,11 +109,15 @@ final class HuaweiApi {
             response = Json.object("code", 0);
         }
         if (!List.of("", "0", "205389857", "205389858").contains(code(response))) successful(response, "注册设备");
+        return deviceId(team, udid);
+    }
+
+    String deviceId(String team, String udid) throws Exception {
         JsonArray devices = Json.array(request("GET", Config.API_DEVICE_LIST, team,
                 Json.object("encodeFlag", "0", "start", "1", "pageSize", "100"), true), "list");
         for (var device : devices) {
             if (udid.equalsIgnoreCase(Json.string(device.getAsJsonObject(), "udid"))) return Json.string(device.getAsJsonObject(), "id");
         }
-        throw new IOException("注册后未在列表中找到目标设备");
+        throw new IOException("未在调试设备列表中找到目标设备");
     }
 }

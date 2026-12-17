@@ -79,6 +79,7 @@ class Package {
                     Files.createDirectories(target.resolve("bin")); Files.createDirectories(target.resolve("lib"));
                     Files.copy(source.resolve("hdc" + suffix), target.resolve("bin/hdc" + suffix));
                     Files.copy(source.resolve("lib/hap-sign-tool.jar"), target.resolve("lib/hap-sign-tool.jar"));
+                    Files.copy(source.resolve("lib/PermissionDefinitions.json"), target.resolve("lib/PermissionDefinitions.json"));
                     try (var files = Files.list(source)) {
                         for (Path library : files.filter(p -> p.getFileName().toString().startsWith("libusb") && Files.isRegularFile(p)).toList())
                             Files.copy(library, target.resolve("bin").resolve(library.getFileName()));
@@ -93,6 +94,8 @@ class Package {
                     }
                 }
                 if (!Files.isRegularFile(target.resolve("bin/hdc" + suffix)) || !Files.isRegularFile(target.resolve("lib/hap-sign-tool.jar"))) throw new IOException("Incomplete toolchain");
+                if (!Files.isRegularFile(target.resolve("lib/PermissionDefinitions.json")))
+                    throw new IOException("Missing lib/PermissionDefinitions.json. Prepare the SDK toolchain again.");
             }
             Path runtime = stage.resolve("runtime");
             run(List.of(jdk.resolve("bin/jlink" + suffix).toString(), "--add-modules", "java.base,java.compiler,java.desktop,java.logging,java.management,java.naming,java.net.http,java.rmi,java.scripting,java.sql,jdk.crypto.ec,jdk.httpserver,jdk.unsupported,jdk.charsets",

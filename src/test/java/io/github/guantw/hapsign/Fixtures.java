@@ -35,20 +35,40 @@ final class Fixtures {
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             zip.putNextEntry(new ZipEntry("module.json"));
-            zip.write(("{\"app\":{\"bundleName\":\"" + BUNDLE + "\"},\"module\":{\"requestPermissions\":[{\"name\":\"ohos.permission.INTERNET\"},{\"name\":\"ohos.permission.READ_WRITE_USB_DEV\"}]}}").getBytes(StandardCharsets.UTF_8));
+            zip.write(("""
+                    {"app":{"bundleName":"%s"},"module":{"requestPermissions":[{"name":"ohos.permission.INTERNET"},
+                    {"name":"ohos.permission.READ_WRITE_USB_DEV"},{"name":"ohos.permission.ACCESS_DDK_USB_SERIAL"}]}}
+                    """).formatted(BUNDLE).getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
         byte[] original = bytes.toByteArray();
         if (!signed) { Files.write(file, original); return file; }
-        int eocd = original.length - 22;
-        ByteBuffer buffer = ByteBuffer.wrap(original).order(ByteOrder.LITTLE_ENDIAN);
-        int cd = buffer.getInt(eocd + 16);
-        byte[] block = new byte[48];
-        ByteBuffer footer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
-        footer.position(16); footer.putInt(1).putLong(48).putLong(0x676973207061683cL).putLong(0x3e6b636f6c62206eL).putInt(3);
-        buffer.putInt(eocd + 16, cd + block.length);
-        var output = new ByteArrayOutputStream(); output.write(original, 0, cd); output.write(block); output.write(original, cd, original.length - cd);
-        Files.write(file, output.toByteArray()); return file;
+        Files.write(file, SignerFixture.withProfile(original, new byte[4])); return file;
+    }
+
+    public static class SignerFixture {
+        public static void main(String[] args) throws Exception {
+            Map<String, String> values = new java.util.HashMap<>();
+            for (int i = 1; i + 1 < args.length; i += 2) values.put(args[i], args[i + 1]);
+            Path output = Path.of(values.get("-outFile"));
+            if (Files.readString(Path.of(values.get("-keystoreFile"))).equals("fail")) {
+                Files.writeString(output, "partial"); System.err.println("fixture signing failure"); System.exit(1);
+            }
+            Files.write(output, withProfile(Files.readAllBytes(Path.of(values.get("-inFile"))), Files.readAllBytes(Path.of(values.get("-profileFile")))));
+        }
+
+        static byte[] withProfile(byte[] original, byte[] profile) {
+            int eocd = original.length - 22;
+            ByteBuffer buffer = ByteBuffer.wrap(original).order(ByteOrder.LITTLE_ENDIAN);
+            int cd = buffer.getInt(eocd + 16);
+            byte[] block = new byte[44 + profile.length];
+            ByteBuffer footer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+            footer.putInt(0x20000002).putInt(profile.length).putInt(12).put(profile);
+            footer.putInt(1).putLong(block.length).putLong(0x676973207061683cL).putLong(0x3e6b636f6c62206eL).putInt(3);
+            buffer.putInt(eocd + 16, cd + block.length);
+            var output = new ByteArrayOutputStream(); output.write(original, 0, cd); output.writeBytes(block); output.write(original, cd, original.length - cd);
+            return output.toByteArray();
+        }
     }
 
     static JsonObject metadata(Path work, boolean capability, boolean requested) throws Exception {
@@ -81,7 +101,10 @@ final class Fixtures {
         try (var writer = new JcaPEMWriter(Files.newBufferedWriter(work.resolve("debug.cer"), StandardCharsets.UTF_8))) {
             writer.writeObject(ca); writer.writeObject(certificate);
         }
-        var profile = Json.object("validity", Json.object("not-before", profileStart.getEpochSecond(), "not-after", profileEnd.getEpochSecond()));
+        var profile = Json.object("validity", Json.object("not-before", profileStart.getEpochSecond(), "not-after", profileEnd.getEpochSecond()),
+                "type", "debug", "bundle-info", Json.object("bundle-name", BUNDLE, "apl", "normal"),
+                "acls", Json.object("allowed-acls", java.util.List.of("ohos.permission.READ_WRITE_USB_DEV")),
+                "debug-info", Json.object("device-ids", java.util.List.of(UDID)));
         var cms = new CMSSignedDataGenerator();
         cms.addSignerInfoGenerator(new JcaSignerInfoGeneratorBuilder(new JcaDigestCalculatorProviderBuilder().build()).build(signer, ca));
         cms.addCertificate(ca);
@@ -91,6 +114,6 @@ final class Fixtures {
     static SignPipeline.Options options(Path home, Path input, Path output, boolean capability, String udid) {
         Path state = home.resolve("state");
         return new SignPipeline.Options(input, BUNDLE, "CN", "4", "", udid, state, state.resolve(BUNDLE), home.resolve("signed"), output,
-                false, true, false, capability, false, false, "external", 0, 30);
+                false, true, false, false, capability, false, false, null, "external", 0, 30);
     }
 }

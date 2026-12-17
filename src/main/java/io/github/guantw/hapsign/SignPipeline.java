@@ -9,8 +9,11 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -18,7 +21,7 @@ import java.util.function.Consumer;
 final class SignPipeline {
     record Options(Path hap, String bundle, String country, String deviceType, String serial, String deviceUdid,
                    Path state, Path work, Path outputDirectory, Path output, boolean overwrite, boolean keep,
-                   boolean install, boolean capability, boolean refreshToken, boolean refreshSigning,
+                   boolean install, boolean resign, boolean capability, boolean refreshToken, boolean refreshSigning, Path definitions,
                    String browser, int callbackPort, int authTimeout) {}
 
     final Options options;
@@ -36,6 +39,9 @@ final class SignPipeline {
     private Path p12, cer, p7b, temporaryDirectory;
     Path signedHap;
     boolean capability;
+    private HapPermissions permissions;
+    HapPermissions.Check checked;
+    boolean resigned, profileRenewed;
 
     SignPipeline(AppPaths paths, Options options, Diagnostics log, Cancellation cancellation,
                  BiConsumer<Integer, String> progress, Consumer<JsonObject> events) throws IOException {
@@ -58,34 +64,47 @@ final class SignPipeline {
         update(2, "正在准备");
         try {
             if (options.install()) step(7, "检测设备连接", () -> udid = installer().udid());
-            if (Hap.signed(options.hap())) {
+            boolean signed = Hap.signed(options.hap());
+            resigned = signed && options.resign();
+            if (signed && !resigned) {
                 signedHap = options.hap();
                 if (options.output() != null) publishExisting();
             } else {
+                permissions = HapPermissions.read(options.hap(), options.definitions());
+                if (!permissions.warning().isEmpty()) log.warning(permissions.warning());
                 if (!options.install() && !options.serial().isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
                 if (paths.platform.equals("windows")) Files.createDirectories(options.work());
                 else Files.createDirectories(options.work(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
-                if (options.refreshToken()) Files.deleteIfExists(options.state().resolve(".token_cache.json"));
                 JsonObject cached = options.refreshToken() || options.refreshSigning() ? null : cachedMetadata();
+                HapPermissions.Profile previous = null;
                 if (cached != null) {
                     p12 = Path.of(Json.string(cached, "p12_path")); cer = Path.of(Json.string(cached, "cer_path")); p7b = Path.of(Json.string(cached, "p7b_path"));
-                    log.info("复用有效签名材料");
+                    previous = HapPermissions.Profile.parse(Files.readAllBytes(p7b));
+                    if (!previous.bundle().equals(options.bundle()) || !previous.type().equals("debug"))
+                        throw new IOException("缓存的 Profile 与调试应用不匹配，请核对签名材料目录");
+                }
+                var plan = previous == null ? permissions.check(capability ? "system_basic" : "normal", Set.of()) : permissions.check(previous);
+                if (!plan.unknown().isEmpty())
+                    log.warning("以下权限尚未核实，请选择匹配的 SDK 权限定义（--definitions）：" + String.join("、", plan.unknown()));
+                plan.requireGrantable();
+                if (previous != null && previous.covers(udid) && plan.missing().isEmpty()) {
+                    checked = plan;
+                    log.info("复用签名材料，Profile 已覆盖目标设备和已识别的 ACL");
                 } else {
+                    if (previous != null) {
+                        if (!plan.missing().isEmpty()) log.info("缓存 Profile 缺少 ACL：" + String.join("、", plan.missing()));
+                        if (!previous.covers(udid)) log.info("缓存 Profile 不含目标设备");
+                        team = Json.string(cached, "team_id");
+                        certificateObject = Json.string(cached, "cert_object_id");
+                        if (team.isBlank() || certificateObject.isBlank())
+                            throw new IOException("缓存缺少团队或证书信息，无法单独更新 Profile。请核对签名材料目录");
+                    }
                     if (udid.isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
                     authentication = new Authentication(paths, options.state(), cancellation, log, events);
-                    login(false);
-                    if (capability) step(38, "查询应用信息", () -> {
-                        team = api.team(); app = api.app(team, options.bundle());
-                        if (app == null || !Json.string(app, "pureFlag").equals("1")) {
-                            capability = false; log.warning("未找到对应 HarmonyOS 应用，回退到普通 Test Profile");
-                        }
-                    });
-                    step(40, "生成密钥对和 CSR", this::generateKeys);
-                    step(52, "申请证书", this::certificate);
-                    step(64, "注册调试设备", () -> deviceId = api.registerDevice(team, udid, options.deviceType()));
-                    step(75, "创建调试 Profile", this::provision);
+                    login(options.refreshToken());
+                    prepareProfile(cached, previous, plan);
                 }
-                step(86, "签名 HAP", this::sign);
+                step(86, resigned ? "重新签名 HAP" : "签名 HAP", this::sign);
             }
             if (options.install()) step(95, "安装 HAP 到设备", () -> installer().install(signedHap));
             update(100, options.install() ? "安装完成" : "签名完成");
@@ -139,11 +158,13 @@ final class SignPipeline {
             boolean requestedMode = requested.getAsBoolean();
             if (effective && !requestedMode || requestedMode != options.capability()) return null;
             String cachedUdid = Json.string(value, "udid").strip();
-            if (!Diagnostics.validUdid(cachedUdid) || !udid.isEmpty() && !udid.equalsIgnoreCase(cachedUdid)) return null;
+            if (!Diagnostics.validUdid(cachedUdid) || !resigned && !udid.isEmpty() && !udid.equalsIgnoreCase(cachedUdid)) return null;
             for (String name : List.of("p12_path", "cer_path", "p7b_path"))
                 if (Json.string(value, name).isEmpty() || !Files.isRegularFile(Path.of(Json.string(value, name)))) return null;
             if (!SigningValidity.reusable(Path.of(Json.string(value, "cer_path")), Path.of(Json.string(value, "p7b_path")))) return null;
-            udid = cachedUdid; capability = effective; return value;
+            if (udid.isEmpty()) udid = cachedUdid;
+            capability = effective;
+            return value;
         } catch (IOException | RuntimeException e) { return null; }
     }
 
@@ -167,7 +188,7 @@ final class SignPipeline {
         catch (Exception e) { log.debug("协议确认未返回成功，继续申请证书"); }
         String name = "auto_debug_" + team + ".cer";
         try {
-            JsonObject old = api.findCertificate(team, name);
+            JsonObject old = api.findCertificate(team, "certName", name);
             if (old != null && !Json.string(old, "id").isEmpty())
                 api.request("DELETE", Config.API_CERT_DELETE, team, Json.object("certIds", List.of(Json.string(old, "id"))), false);
         } catch (Cancellation.Cancelled e) { throw e; }
@@ -175,36 +196,104 @@ final class SignPipeline {
         JsonObject payload = Json.object("csr", csr, "certName", name, "certType", "1");
         if (capability) payload.addProperty("reqSource", "IDE");
         HuaweiApi.successful(api.request("POST", Config.API_CERT_ADD, team, payload, true), "申请证书");
-        JsonObject created = api.findCertificate(team, name);
+        JsonObject created = api.findCertificate(team, "certName", name);
         if (created == null) throw new IOException("申请后未找到调试证书");
         certificateId = Json.string(created, "id"); certificateObject = Json.string(created, "certObjectId");
         cer = options.work().resolve("auto_debug_" + options.bundle() + ".cer");
         api.download(certificateObject, team, cer);
     }
 
-    private void provision() throws Exception {
+    private void prepareProfile(JsonObject cached, HapPermissions.Profile previous, HapPermissions.Check plan) throws Exception {
+        if (capability) step(38, "查询应用信息", () -> {
+            if (team.isEmpty()) team = api.team();
+            app = api.app(team, options.bundle());
+            if (app == null || !Json.string(app, "pureFlag").equals("1")) {
+                if (previous != null) throw new IOException("无法按原能力模式更新 Profile，请核对账号和应用");
+                capability = false;
+                log.warning("未找到对应 HarmonyOS 应用，回退到普通 Test Profile");
+            }
+        });
+        if (previous == null && plan.apl().equals("system_basic") && !capability) {
+            plan = permissions.check("normal", Set.of());
+            plan.requireGrantable();
+        }
+        Set<String> requested = new LinkedHashSet<>(plan.required());
+        if (previous == null) {
+            step(40, "生成密钥对和 CSR", this::generateKeys);
+            step(52, "申请证书", this::certificate);
+        } else {
+            requested.addAll(previous.allowed());
+            step(52, "确认原调试证书", () -> {
+                var cert = api.findCertificate(team, "certObjectId", certificateObject);
+                if (cert == null || Json.string(cert, "id").isBlank())
+                    throw new IOException("当前账号没有缓存对应的调试证书，未替换密钥或证书。请核对账号和签名材料");
+                certificateId = Json.string(cert, "id");
+            });
+        }
+        if (previous != null && previous.covers(udid)) step(64, "确认调试设备", () -> deviceId = api.deviceId(team, udid));
+        else step(64, "注册调试设备", () -> deviceId = api.registerDevice(team, udid, options.deviceType()));
+        step(75, previous == null ? "创建调试 Profile" : "保留密钥和证书，更新调试 Profile", () -> provision(requested, cached, previous));
+    }
+
+    private void provision(Set<String> requested, JsonObject cached, HapPermissions.Profile previous) throws Exception {
         JsonObject payload = Json.object("certList", List.of(certificateId), "packageName", options.bundle(),
                 "deviceList", List.of(deviceId), "provisionName", capability ? "auto_" + options.bundle() : options.bundle(),
-                "aclPermissionList", Hap.aclPermissions(options.hap()));
+                "aclPermissionList", requested);
         if (capability) {
             payload.addProperty("appId", Json.string(app, "appId")); payload.addProperty("provisionType", "1"); payload.addProperty("reqSource", "IDE");
         }
+        log.info("申请 Profile ACL（" + requested.size() + "）" + String.join("、", requested));
         JsonObject response = api.request("POST", capability ? Config.API_REAL_PROVISION_ADD : Config.API_TEST_PROVISION_ADD, team, payload, false);
-        HuaweiApi.successful(response, "创建 Profile");
+        if (!HuaweiApi.code(response).equals("0")) {
+            String details = response.toString();
+            var rejected = requested.stream().filter(details::contains).toList();
+            throw new IOException("创建 Profile 失败（" + HuaweiApi.code(response) + "），请核对账号可申请的调试权限。"
+                    + (rejected.isEmpty() ? "本次请求：" + String.join("、", requested) : "服务端提到的权限：" + String.join("、", rejected)));
+        }
         JsonObject target = capability && response.has("provisionInfo") && response.get("provisionInfo").isJsonObject() ? response.getAsJsonObject("provisionInfo") : response;
         String url = Json.string(target, "provisionFileUrl"), id = Json.string(target, "id");
-        if (url.isEmpty()) throw new IOException("Profile 响应缺少下载地址");
-        p7b = options.work().resolve("auto_debug_" + options.bundle() + ".p7b");
-        api.download(url, team, p7b);
-        if (!id.isEmpty()) {
-            try { api.request("DELETE", Config.API_PROVISION_DELETE + "?" + Http.form(java.util.Map.of("id", id)), team, Json.object(), false); }
-            catch (Cancellation.Cancelled e) { throw e; }
-            catch (Exception e) { log.warning("远端 Profile 清理失败: " + e.getMessage()); }
+        Path metadata = options.work().resolve("metadata.json");
+        Path downloaded = Files.createTempFile(options.work(), "profile-", ".p7b");
+        boolean published = false;
+        try {
+            if (url.isEmpty()) throw new IOException("Profile 响应缺少下载地址");
+            api.download(url, team, downloaded);
+            var profile = HapPermissions.Profile.parse(Files.readAllBytes(downloaded));
+            if (!profile.type().equals("debug") || !profile.bundle().equals(options.bundle()) || !profile.covers(udid))
+                throw new IOException("下载的调试 Profile 与包名或目标设备不匹配");
+            if (previous != null && (!profile.apl().equals(previous.apl()) || !profile.certificate().equals(previous.certificate())))
+                throw new IOException("新 Profile 的 APL 或调试证书发生变化，保留原缓存");
+            checked = permissions.check(profile);
+            checked.requireGrantable();
+            var missing = new LinkedHashSet<>(checked.missing());
+            if (previous != null) previous.allowed().stream().filter(name -> !profile.allowed().contains(name)).forEach(missing::add);
+            if (!missing.isEmpty()) throw new IOException("下载的 Profile 缺少 ACL，未签名。请核对调试权限：" + String.join("、", missing));
+            JsonObject updated;
+            if (cached != null) {
+                Files.copy(metadata, downloaded.resolveSibling(downloaded.getFileName() + ".previous.json"));
+                updated = cached.deepCopy();
+                p7b = downloaded;
+            } else {
+                p7b = options.work().resolve("auto_debug_" + options.bundle() + ".p7b");
+                Files.move(downloaded, p7b, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                updated = Json.object("bundle_name", options.bundle(), "p12_path", p12.toString(), "cer_path", cer.toString(),
+                        "team_id", team, "cert_object_id", certificateObject, "key_alias", Config.KEY_ALIAS,
+                        "requested_enable_capability", options.capability(), "enable_capability", capability);
+            }
+            updated.addProperty("creation_date", LocalDate.now().toString());
+            updated.addProperty("udid", udid);
+            updated.addProperty("p7b_path", p7b.toString());
+            Json.write(metadata, updated);
+            published = true;
+            profileRenewed = previous != null;
+        } finally {
+            if (!published) Files.deleteIfExists(downloaded);
+            if (!id.isEmpty()) {
+                try { api.request("DELETE", Config.API_PROVISION_DELETE + "?" + Http.form(java.util.Map.of("id", id)), team, Json.object(), false); }
+                catch (Cancellation.Cancelled e) { throw e; }
+                catch (Exception e) { log.warning("远端 Profile 清理失败: " + e.getMessage()); }
+            }
         }
-        Json.write(options.work().resolve("metadata.json"), Json.object("creation_date", LocalDate.now().toString(), "bundle_name", options.bundle(),
-                "p12_path", p12.toString(), "cer_path", cer.toString(), "p7b_path", p7b.toString(), "team_id", team,
-                "cert_object_id", certificateObject, "udid", udid, "key_alias", Config.KEY_ALIAS,
-                "requested_enable_capability", options.capability(), "enable_capability", capability));
     }
 
     private void sign() throws Exception {
@@ -222,6 +311,9 @@ final class SignPipeline {
                     "-keystorePwd", password, "-outFile", staged.toString(), "-compatibleVersion", Config.HAP_COMPATIBLE_VERSION, "-signCode", "1"),
                     Duration.ofMinutes(5), cancellation).requireSuccess("HAP 签名");
             cancellation.check();
+            if (!Arrays.equals(Hap.profile(staged), Files.readAllBytes(p7b)))
+                throw new IOException("签名产物未包含已检查的 Profile，未发布文件");
+            log.info("产物内嵌 Profile 已核对");
             publish(staged, destination, options.output() == null || options.overwrite());
             signedHap = destination;
             if (persistent && options.output() == null) maintainOutputs(destination);

@@ -8,10 +8,14 @@
 ./hapsign doctor --json
 ./hapsign inspect --hap app.hap --json
 ./hapsign sign --hap app.hap --serial <serial> --json
+./hapsign inspect --hap app-signed.hap --resign
+./hapsign sign --hap app-signed.hap --resign --serial <serial> --output new.hap
 ./hapsign install --hap app-signed.hap --serial <serial> --json
 ```
 
-登录使用本机 Edge / Chrome。缺少兼容浏览器时可使用 `auth --browser external` 手动授权。旧 `playwright` 设置仍能读取，但不携带 Playwright；可选 Chromium 使用 `resources/browser/` 布局。
+已签名包默认沿用原签名。重签请点“重新签名…”或给 `sign`、`deploy` 加 `--resign`。在“查看权限”里可检查原包与缓存所缺的 ACL。遇到未知权限可选择合适版本 SDK 的 `PermissionDefinitions.json`，CLI 用 `--definitions` 指定。
+
+登录使用本机 Edge / Chrome。缺少兼容浏览器时可使用 `auth --browser external` 手动授权。旧 `playwright` 设置仍能读取，但不携带 Playwright，可选 Chromium 使用 `resources/browser/` 布局。
 
 macOS 的默认数据目录位于 .app 旁；Windows/Linux 位于应用镜像根目录。升级前备份 `hapsign-config.json`、`signing_files/` 和需保留的 `signed_haps/`，或通过 `--state-dir` / `HAPSIGN_SIGNING_DIR` 指向原材料目录。不要混合新旧 JAR 或 runtime 文件。不要分享含账号缓存的目录。
 

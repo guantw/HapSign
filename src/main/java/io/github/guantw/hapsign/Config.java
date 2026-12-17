@@ -1,7 +1,5 @@
 package io.github.guantw.hapsign;
 
-import java.util.Set;
-
 final class Config {
     static final String VERSION = "0.1.0";
     static final String BASE_URL = "https://devecostudio.huawei.com";
@@ -58,28 +56,5 @@ final class Config {
     static final String HEADER_ACCEPT_LANGUAGE = "Accept-Language";
     static final String USER_AGENT = "Chrome/49.0.2623.75";
     static final String ACCEPT_LANGUAGE = "zh-CN";
-    static final Set<String> ACL_PERMISSIONS = Set.of(
-            "ohos.permission.ACCESS_DDK_HID",
-            "ohos.permission.ACCESS_DDK_USB",
-            "ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE",
-            "ohos.permission.CUSTOM_SANDBOX",
-            "ohos.permission.FILE_ACCESS_PERSIST",
-            "ohos.permission.INPUT_MONITORING",
-            "ohos.permission.INTERCEPT_INPUT_EVENT",
-            "ohos.permission.READ_AUDIO",
-            "ohos.permission.READ_CONTACTS",
-            "ohos.permission.READ_IMAGEVIDEO",
-            "ohos.permission.READ_PASTEBOARD",
-            "ohos.permission.READ_WRITE_DESKTOP_DIRECTORY",
-            "ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY",
-            "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY",
-            "ohos.permission.READ_WRITE_USB_DEV",
-            "ohos.permission.READ_WRITE_USER_FILE",
-            "ohos.permission.SHORT_TERM_WRITE_IMAGEVIDEO",
-            "ohos.permission.SYSTEM_FLOAT_WINDOW",
-            "ohos.permission.WRITE_AUDIO",
-            "ohos.permission.WRITE_CONTACTS",
-            "ohos.permission.WRITE_IMAGEVIDEO",
-            "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY");
     private Config() {}
 }

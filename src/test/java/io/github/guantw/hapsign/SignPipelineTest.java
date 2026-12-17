@@ -18,9 +18,9 @@ class SignPipelineTest {
     AppPaths tools() throws Exception {
         Path signer = temporary.resolve("fixture-signer.jar"); Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, SignerFixture.class.getName());
-        String className = SignerFixture.class.getName().replace('.', '/') + ".class";
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(signer), manifest); var bytes = SignerFixture.class.getResourceAsStream("/" + className)) {
+        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, Fixtures.SignerFixture.class.getName());
+        String className = Fixtures.SignerFixture.class.getName().replace('.', '/') + ".class";
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(signer), manifest); var bytes = Fixtures.SignerFixture.class.getResourceAsStream("/" + className)) {
             jar.putNextEntry(new JarEntry(className)); assertNotNull(bytes); bytes.transferTo(jar); jar.closeEntry();
         }
         String suffix = AppPaths.platformName().equals("windows") ? ".exe" : "";
@@ -38,7 +38,7 @@ class SignPipelineTest {
         AppPaths paths = tools();
         try (Diagnostics log = new Diagnostics(paths, false)) {
             SignPipeline pipeline = new SignPipeline(paths, options, log, new Cancellation(), null, null); pipeline.run();
-            assertArrayEquals(Files.readAllBytes(hap), Files.readAllBytes(pipeline.signedHap)); assertFalse(Files.exists(old)); assertEquals("user-owned", Files.readString(unrelated));
+            assertEquals(Hap.module(hap), Hap.module(pipeline.signedHap)); assertFalse(Files.exists(old)); assertEquals("user-owned", Files.readString(unrelated));
             assertFalse(Files.exists(options.state().resolve(".token_cache.json")));
         }
     }
@@ -59,18 +59,6 @@ class SignPipelineTest {
         Path hap = Fixtures.hap(temporary.resolve("input.hap"), true); AppPaths paths = Fixtures.paths(temporary);
         try (Diagnostics log = new Diagnostics(paths, false)) {
             assertThrows(IllegalArgumentException.class, () -> new SignPipeline(paths, Fixtures.options(temporary, hap, hap, false, ""), log, new Cancellation(), null, null));
-        }
-    }
-
-    public static class SignerFixture {
-        public static void main(String[] args) throws Exception {
-            Map<String, String> values = new java.util.HashMap<>();
-            for (int i = 1; i + 1 < args.length; i += 2) values.put(args[i], args[i + 1]);
-            Path output = Path.of(values.get("-outFile"));
-            if (Files.readString(Path.of(values.get("-keystoreFile"))).equals("fail")) {
-                Files.writeString(output, "partial"); System.err.println("fixture signing failure"); System.exit(1);
-            }
-            Files.copy(Path.of(values.get("-inFile")), output);
         }
     }
 }

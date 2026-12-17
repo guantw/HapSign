@@ -102,6 +102,18 @@ final class AppPaths {
         return Path.of(executable(name));
     }
 
+    Path permissionDefinitions() {
+        String root = env("OHOS_SDK_HOME", "");
+        if (!root.isEmpty()) {
+            for (String subdir : List.of("default/openharmony", "openharmony", "")) {
+                Path file = path(root).resolve(subdir).resolve("toolchains/lib/PermissionDefinitions.json");
+                if (Files.isRegularFile(file)) return file;
+            }
+        }
+        Path adjacent = toolchain().signer().resolveSibling("PermissionDefinitions.json");
+        return Files.isRegularFile(adjacent) ? adjacent : null;
+    }
+
     Toolchain toolchain() {
         List<Toolchain> candidates = new ArrayList<>();
         Path portable = resources().resolve("toolchain").resolve(platform);

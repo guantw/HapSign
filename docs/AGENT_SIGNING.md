@@ -50,6 +50,12 @@ device capability。
 hapsign inspect --hap app.hap --json
 ```
 
+对已签名包执行重签前加 `--resign`，以检查重签所用缓存。读取 `permissions` 内的
+`requested_permissions`、`required_acls`、`missing_acls`、`unknown_permissions` 和
+`ungrantable_permissions`。当 `profile_read` 为 false 时，按目标等级预估，未读取到原包授权。
+`cached_profile` 单独报告缓存 Profile 的权限差异。需要切换 SDK 时，在检查和签名时使用相同的
+`--definitions <PermissionDefinitions.json>`。
+
 如果任务需要 Real Profile/system_basic，检查时就传入 `--enable-capability`，并在后续
 `sign`/`deploy` 中保持一致。这样 `migration_warnings` 才能按实际目标模式判断缓存。
 
@@ -114,7 +120,9 @@ hapsign sign --hap app.hap --device-udid <64位十六进制UDID> \
 HapSign 按证书和 Profile 的实际有效期判断复用，不再要求当天创建。任一材料剩余
 有效期不高于其总有效期的 20%，或距离失效不足 24 小时，就重新申请；恰好剩余
 24 小时且比例高于 20% 时仍可复用。失效、尚未生效或有效期无法读取的材料不复用。
-符合条件的材料无需连接设备或重新登录即可使用；旧缓存提示和迁移使用相同条件。
+签名前还会核对实际设备和 ACL，缺少授权时单独申请 Profile。已有签名的输入默认复用原包。
+明确要求重签时，在 `sign` 或 `deploy` 加 `--resign`，检查结果的 `resigned` 和 `profile_check`。
+`profile_renewed` 表示保留证书、单独更新了 Profile。必要权限无法确认时，不应据此声称可安装。
 
 ### 4. 可选安装
 
@@ -148,7 +156,7 @@ hapsign install --hap app-signed.hap --serial <serial> --json
 - 未指定 `--output` 时写入应用目录的 `signed_haps/`，使用 `<输入名>_signed.hap` 命名。
 - `--state-dir` 配置 token/签名缓存根目录；`--output-dir` 配置默认产物目录。
   对应环境变量为 `HAPSIGN_SIGNING_DIR` 和 `HAPSIGN_SIGNED_HAPS_DIR`，命令行参数优先。
-- `sign` 输入已经签名时不重复签名；传入 `--output` 时仍会发布到该路径，否则
+- `sign` 输入已经签名且未指定 `--resign` 时不重复签名。传入 `--output` 时仍会发布到该路径，否则
   `signed_hap` 指向原输入。
 - JSON 和默认日志不会包含 token、密钥库密码或完整账号认证载荷。
 - `signing_files/` 包含私钥、证书、Profile 和登录缓存，不应上传、提交或放入不受信任

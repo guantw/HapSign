@@ -52,7 +52,7 @@ final class MainWindow extends JFrame {
     private final AppPaths paths;
     private final Diagnostics log;
     private Settings settings;
-    private Path logPath, selected;
+    private Path logPath, selected, definitions;
     private String bundle;
     private Cancellation cancellation;
     private SwingWorker<String, Void> worker;
@@ -63,6 +63,7 @@ final class MainWindow extends JFrame {
     private final JLabel status = label("选择一个 HAP 文件即可开始", 13, false, MUTED);
     private final JButton choose = new JButton("选择 HAP"), check = new JButton("检测设备"), start = new JButton("签名并安装");
     private final JButton clear = new JButton("移除"), cancel = new JButton("取消"), preferences = new JButton("设置");
+    private final JButton permissions = new JButton("查看权限"), resign = new JButton("重新签名…");
     private final JProgressBar progress = new JProgressBar(0, 100);
     private final JTextArea logs = new JTextArea();
 
@@ -93,7 +94,8 @@ final class MainWindow extends JFrame {
         JPanel fileCard = new Card(new BorderLayout(0, 22)); fileCard.setBorder(BorderFactory.createEmptyBorder(24, 26, 24, 26));
         JPanel cardHeading = new JPanel(new BorderLayout()); cardHeading.setOpaque(false);
         cardHeading.add(label("应用文件", 14, true, INK), BorderLayout.WEST);
-        JPanel badgeRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0)); badgeRow.setOpaque(false); badgeRow.add(badge); badgeRow.add(clear);
+        JPanel badgeRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0)); badgeRow.setOpaque(false);
+        badgeRow.add(badge); badgeRow.add(permissions); badgeRow.add(clear); permissions.setVisible(false);
         cardHeading.add(badgeRow, BorderLayout.EAST); clear.setVisible(false); fileCard.add(cardHeading, BorderLayout.NORTH);
         JPanel drop = new JPanel(); drop.setOpaque(false); drop.setLayout(new BoxLayout(drop, BoxLayout.Y_AXIS));
         JLabel fileIcon = label("HAP", 16, true, ACCENT); fileIcon.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -130,13 +132,32 @@ final class MainWindow extends JFrame {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)); actions.setOpaque(false);
         start.putClientProperty("JButton.buttonType", "roundRect"); start.setBackground(ACCENT); start.setForeground(Color.WHITE);
         start.setPreferredSize(new Dimension(148, 40)); check.setPreferredSize(new Dimension(104, 40)); cancel.setVisible(false); start.setEnabled(false);
-        actions.add(cancel); actions.add(check); actions.add(start); footer.add(actions, BorderLayout.EAST); root.add(footer, BorderLayout.SOUTH);
+        resign.setVisible(false); resign.setPreferredSize(new Dimension(118, 40));
+        actions.add(cancel); actions.add(check); actions.add(resign); actions.add(start); footer.add(actions, BorderLayout.EAST); root.add(footer, BorderLayout.SOUTH);
 
         choose.addActionListener(event -> chooseFile()); clear.addActionListener(event -> clearFile()); preferences.addActionListener(event -> settings());
         check.addActionListener(event -> runTask(() -> {
-            try (Installer installer = new Installer(paths, "", cancellation, log)) { installer.udid(); return "设备已连接，可以开始"; }
+            try (Installer installer = new Installer(paths, "", cancellation, log)) {
+                String udid = installer.udid();
+                if (selected != null && Hap.signed(selected)) {
+                    var profile = HapPermissions.read(selected, definitions).embedded();
+                    if (profile != null && profile.type().equals("debug")) {
+                        if (profile.covers(udid)) return "原签名包含此设备";
+                        log.warning("原签名的调试 Profile 未包含此设备，请选择“重新签名”");
+                        return "原签名未包含此设备";
+                    }
+                }
+                return "设备已连接，可以开始";
+            }
         }));
-        start.addActionListener(event -> start()); cancel.addActionListener(event -> cancelTask());
+        permissions.addActionListener(event -> showPermissions());
+        resign.addActionListener(event -> {
+            int choice = JOptionPane.showOptionDialog(this, "为已连接设备重签，保留原文件。连接多台时可选择目标。\n仅重签时如未连接设备，将尝试复用缓存设备。\n输出目录  " + paths.output(),
+                    "重新签名", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                    new Object[]{"仅重签", "重签并安装", "取消"}, "仅重签");
+            if (choice == 0 || choice == 1) start(true, choice == 1);
+        });
+        start.addActionListener(event -> start(false, true)); cancel.addActionListener(event -> cancelTask());
         log.listeners.add(message -> SwingUtilities.invokeLater(() -> {
             logs.append(message + "\n"); logs.setCaretPosition(logs.getDocument().getLength());
         }));
@@ -160,12 +181,46 @@ final class MainWindow extends JFrame {
         if (worker != null) return;
         try {
             Path path = Hap.resolve(paths, raw.toString()); String detected = Hap.bundle(path); boolean signed = Hap.signed(path);
-            selected = path; bundle = detected;
-            fileName.setText(path.getFileName().toString()); fileName.setToolTipText(path.toString());
-            fileDetail.setText(bundle + "  ·  " + String.format(java.util.Locale.ROOT, "%.1f MiB", Files.size(path) / 1048576.0));
+            bundle = detected; selectFile(path, Files.size(path));
             badge.setText(signed ? "已签名" : "待签名"); badge.setForeground(signed ? new Color(0x258361) : ACCENT);
             start.setText(signed ? "安装到设备" : "签名并安装"); start.setEnabled(true); clear.setVisible(true);
             status.setText("已就绪"); status.setForeground(MUTED); progress.setVisible(false);
+            resign.setVisible(signed); permissions.setVisible(true); permissions.setText("查看权限");
+            definitions = null;
+            displayPermissions(paths.permissionDefinitions());
+        } catch (Exception e) { showError(e.getMessage()); }
+    }
+
+    private void selectFile(Path path, long bytes) {
+        selected = path;
+        fileName.setText(path.getFileName().toString()); fileName.setToolTipText(path.toString());
+        fileDetail.setText(bundle + "  ·  " + String.format(java.util.Locale.ROOT, "%.1f MiB", bytes / 1048576.0));
+    }
+
+    private void displayPermissions(Path source) throws IOException {
+        var parsed = HapPermissions.read(selected, source);
+        definitions = source;
+        var report = parsed.inspect(false, paths.state(settings).resolve(bundle));
+        permissions.setText("查看权限 · " + parsed.requested().size());
+        logs.setText(HapPermissions.describe(report));
+        logs.setCaretPosition(0);
+        if (!Json.array(report, "unknown_permissions").isEmpty()) status.setText("有未识别权限，请查看权限");
+        else if (parsed.embedded() != null && !Json.array(report, "missing_acls").isEmpty()) status.setText("原签名缺少权限，建议重签");
+        else if (!Json.array(report, "ungrantable_permissions").isEmpty()) status.setText("存在无法通过 ACL 申请的权限");
+        else status.setText("权限已分析");
+    }
+
+    private void showPermissions() {
+        try {
+            var report = HapPermissions.read(selected, definitions).inspect(false, paths.state(settings).resolve(bundle));
+            JTextArea text = new JTextArea(HapPermissions.describe(report), 18, 46);
+            text.setLineWrap(true); text.setEditable(false); text.setCaretPosition(0);
+            if (JOptionPane.showOptionDialog(this, new JScrollPane(text), "应用权限与签名 Profile",
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, new Object[]{"选择 SDK 权限定义…", "关闭"}, "关闭") != 0) return;
+            JFileChooser picker = new JFileChooser();
+            picker.setDialogTitle("选择 SDK 中的 PermissionDefinitions.json");
+            picker.setFileFilter(new FileNameExtensionFilter("权限定义 (*.json)", "json"));
+            if (picker.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) displayPermissions(picker.getSelectedFile().toPath());
         } catch (Exception e) { showError(e.getMessage()); }
     }
 
@@ -173,24 +228,48 @@ final class MainWindow extends JFrame {
         selected = null; bundle = null; fileName.setText("将 HAP 文件拖放到这里"); fileName.setToolTipText(null);
         fileDetail.setText("支持 .hap 文件，也可以点击下方按钮选择"); badge.setText("等待选择"); badge.setForeground(MUTED);
         clear.setVisible(false); start.setEnabled(false); start.setText("签名并安装"); status.setText("选择一个 HAP 文件即可开始");
+        resign.setVisible(false); permissions.setVisible(false); logs.setText("");
     }
 
-    private void start() {
+    private void start(boolean reSign, boolean install) {
         if (selected == null || worker != null) return;
         Path input = selected; String selectedBundle = bundle; Settings selectedSettings = settings;
         runTask(() -> {
-            List<String> missing = paths.toolchain().missing(!Hap.signed(input), true);
+            var tools = paths.toolchain();
+            List<String> missing = tools.missing(reSign || !Hap.signed(input), install);
             if (!missing.isEmpty()) throw new IOException("工具链不完整：\n" + String.join("\n", missing));
             Path state = paths.state(selectedSettings);
-            SignPipeline.Options options = new SignPipeline.Options(input, selectedBundle, "CN", "4", "", "", state, state.resolve(selectedBundle), paths.output(),
-                    null, false, selectedSettings.keepSignedHap(), true, false, false, false, selectedSettings.browserMode(), 0, 600);
+            String serial = "";
+            if (reSign && tools.missing(false, true).isEmpty()) {
+                try (Installer installer = new Installer(paths, "", cancellation, log)) {
+                    String[] targets = installer.targets(true).stream().map(device -> Json.string(device, "serial")).toArray(String[]::new);
+                    if (targets.length == 1) serial = targets[0];
+                    else if (targets.length > 1) {
+                        var selection = new java.util.concurrent.FutureTask<>(() -> JOptionPane.showInputDialog(this, "选择目标设备", "重新签名",
+                                JOptionPane.QUESTION_MESSAGE, null, targets, targets[0]));
+                        SwingUtilities.invokeAndWait(selection);
+                        if (selection.get() == null) throw new Cancellation.Cancelled();
+                        serial = selection.get().toString();
+                    } else if (!install) log.info("无已连接设备，尝试复用缓存中的设备");
+                }
+            }
+            SignPipeline.Options options = new SignPipeline.Options(input, selectedBundle, "CN", "4", serial, "", state, state.resolve(selectedBundle), paths.output(),
+                    null, false, !install || selectedSettings.keepSignedHap(), install, reSign, false, false, false, definitions, selectedSettings.browserMode(), 0, 600);
             SignPipeline pipeline = new SignPipeline(paths, options, log, cancellation,
                     (percent, message) -> SwingUtilities.invokeLater(() -> { progress.setValue(percent); status.setText(message); }),
                     event -> SwingUtilities.invokeLater(() -> {
                         JTextArea address = new JTextArea(Json.string(event, "verification_uri"), 4, 48); address.setLineWrap(true); address.setWrapStyleWord(true); address.setEditable(false);
                         JOptionPane.showMessageDialog(this, new Object[]{"请在浏览器中打开以下一次性地址：", new JScrollPane(address)}, "账号授权", JOptionPane.INFORMATION_MESSAGE);
                     }));
-            pipeline.run(); return "安装完成";
+            pipeline.run();
+            if (reSign && options.keep()) {
+                log.info("重签文件：" + pipeline.signedHap);
+                if (!install) {
+                    long size = Files.size(pipeline.signedHap);
+                    SwingUtilities.invokeLater(() -> selectFile(pipeline.signedHap, size));
+                }
+            }
+            return install ? "安装完成" : "重签完成";
         });
     }
 
@@ -199,6 +278,7 @@ final class MainWindow extends JFrame {
         cancellation = new Cancellation(); logs.setText(""); status.setText("正在准备…"); status.setForeground(MUTED);
         progress.setValue(0); progress.setVisible(true); choose.setEnabled(false); check.setEnabled(false); start.setEnabled(false); clear.setEnabled(false); preferences.setEnabled(false);
         cancel.setVisible(true); cancel.setEnabled(true);
+        permissions.setEnabled(false); resign.setEnabled(false);
         worker = new SwingWorker<>() {
             @Override protected String doInBackground() throws Exception { return action.call(); }
             @Override protected void done() {
@@ -210,6 +290,7 @@ final class MainWindow extends JFrame {
                     else { status.setText("未能完成"); status.setForeground(new Color(0xB54646)); log.error(cause.getMessage()); if (!closeAfterCancel) showError(cause.getMessage()); }
                 } finally {
                     worker = null; choose.setEnabled(true); check.setEnabled(true); clear.setEnabled(true); preferences.setEnabled(true); start.setEnabled(selected != null); cancel.setVisible(false);
+                    permissions.setEnabled(true); resign.setEnabled(true);
                     if (closeAfterCancel) dispose();
                 }
             }

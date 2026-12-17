@@ -406,6 +406,7 @@ def _write_provenance(
         / "bin"
         / ("keytool.exe" if os.name == "nt" else "keytool"),
         "hap-sign-tool": output / "lib" / "hap-sign-tool.jar",
+        "permission-definitions": output / "lib" / "PermissionDefinitions.json",
         "hdc": output / "bin" / ("hdc.exe" if os.name == "nt" else "hdc"),
     }
     lines = [
@@ -509,10 +510,12 @@ def prepare(
 
     staging = Path(tempfile.mkdtemp(prefix=f".{output.name}-", dir=str(output.parent)))
     try:
+        # The locked toolchains ZIP above also authenticates the SDK permission table.
+        definitions = "lib/PermissionDefinitions.json"
         _extract_openharmony_files(
             toolchains_zip,
             staging,
-            openharmony["files"],
+            {**openharmony["files"], definitions: {"archive_suffix": definitions}},
         )
         _create_java_runtime(
             jdk_archive,

@@ -17,7 +17,16 @@ class HapTest {
     @Test void readsIdentityAndFiltersAclWithoutTreatingZipAsSigned() throws Exception {
         Path hap = Fixtures.hap(temporary.resolve("unsigned.hap"), false);
         assertFalse(Hap.signed(hap)); assertEquals(Fixtures.BUNDLE, Hap.bundle(hap));
-        assertEquals(List.of("ohos.permission.READ_WRITE_USB_DEV"), Hap.aclPermissions(hap));
+        Path definitions = temporary.resolve("PermissionDefinitions.json");
+        Json.write(definitions, Json.object("definePermissions", List.of(
+                Json.object("name", "ohos.permission.INTERNET", "availableLevel", "normal", "provisionEnable", true),
+                Json.object("name", "ohos.permission.ACCESS_DDK_USB_SERIAL", "availableLevel", "system_basic", "provisionEnable", true),
+                Json.object("name", "ohos.permission.READ_WRITE_USB_DEV", "availableLevel", "system_basic", "provisionEnable", true))));
+        var permissions = HapPermissions.read(hap, definitions);
+        var normal = permissions.check("normal", java.util.Set.of("ohos.permission.READ_WRITE_USB_DEV"));
+        assertEquals(List.of("ohos.permission.READ_WRITE_USB_DEV", "ohos.permission.ACCESS_DDK_USB_SERIAL"), normal.required());
+        assertEquals(List.of("ohos.permission.ACCESS_DDK_USB_SERIAL"), normal.missing());
+        assertTrue(permissions.check("system_basic", java.util.Set.of()).required().isEmpty());
         assertFalse(Hap.signed(temporary.resolve("missing.hap")));
     }
 

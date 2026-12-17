@@ -12,7 +12,10 @@ HarmonyOS HAP 调试签名与安装工具，使用 **Java 21 + Swing + FlatLaf**
 - Windows：`HapSign/HapSign.exe`
 - Linux：`HapSign/bin/HapSign`
 
-选择或拖入 HAP，连接并授权 USB 调试，然后点击“签名并安装”。已签名包直接安装。界面支持设备检测、进度、取消、运行记录和设置。
+拖入一个 `.hap` 文件，点“查看权限”可核对包内声明、原签名和本机缓存。连接设备并授权 USB 调试后，点“检测设备”可检查原调试 Profile 是否包含该设备。
+
+- 未签名包选择“签名并安装”。
+- 已签名包可直接“安装到设备”，也可点“重新签名…”选择“仅重签”或“重签并安装”。多台设备连接时可选择重签目标。“仅重签”会保留原文件、选中新产物，无设备时尝试复用缓存的设备。
 
 ## CLI
 
@@ -25,6 +28,9 @@ hapsign devices list --connected-only --json
 hapsign auth status --json
 hapsign auth --json
 hapsign sign --hap app.hap --serial <serial> --json
+hapsign inspect --hap app-signed.hap --resign
+hapsign sign --hap app-signed.hap --resign --serial <serial> --output new.hap
+hapsign deploy --hap app-signed.hap --resign --serial <serial>
 hapsign install --hap app-signed.hap --serial <serial> --json
 hapsign deploy --hap app.hap --serial <serial> --json
 ```
@@ -32,7 +38,7 @@ hapsign deploy --hap app.hap --serial <serial> --json
 | 命令 | 行为 |
 | --- | --- |
 | `doctor` | 只读诊断工具链与目录，分别报告签名和设备能力 |
-| `inspect` | 只读检查包名、签名块和缓存兼容性 |
+| `inspect` | 只读检查包名、签名块、声明权限和 Profile 差异 |
 | `auth [login\|status]` | 认证或查看本地缓存，不操作设备 |
 | `devices [list]` | 枚举 HDC 目标，支持 `--connected-only` |
 | `sign` | 签名但不安装，支持 `--serial` 或 `--device-udid` |
@@ -40,7 +46,16 @@ hapsign deploy --hap app.hap --serial <serial> --json
 | `deploy` | 签名并安装，必须指定 `--serial` |
 | `migrate-cache` | 用户明确旧 Profile 类型后迁移缓存元数据 |
 
-`--json` 的 stdout 只输出一个 JSON 对象；日志和认证事件写入 stderr。退出码：0 成功、1 操作失败、2 参数或输入无效、130 取消。安装后使用 `bm dump` 确认 bundle，不回读安装包。`signed` 只表示签名块存在，不是完整验签。
+`--json` 的 stdout 只输出一个 JSON 对象，日志和认证事件写入 stderr。退出码为 0 成功、1 操作失败、2 参数或输入无效、130 取消。安装后使用 `bm dump` 确认 bundle，不回读安装包。`signed` 仅表示存在签名块。权限分析不验证签名链或保证设备接受安装。
+
+### 已签名的 HAP 怎么处理
+
+`sign` 和 `deploy` 默认沿用原签名。只有显式加 `--resign` 才会重新签名。指定 `--serial` 可为当前连接的设备签名。`sign` 也可以用 `--device-udid`，省略两者时优先使用可复用缓存的设备。重签不要求刷新证书，`--refresh-signing` 会重新申请签名材料，可能替换同名证书。
+
+1. 工具从 `module.json` 读取声明的权限，按 SDK 的权限等级、是否允许通过 ACL 跨级申请和 Profile 实际 APL 判断哪些需要写入 ACL。系统授权和运行时用户授权仍由系统管理。
+2. 权限定义优先用本次选择的文件，其次查找 `OHOS_SDK_HOME` 下的 SDK 和签名器旁的 `PermissionDefinitions.json`。SDK 未收录的声明可参考包内自定义权限和原 Profile 中的授权。其余未知项会列出警告，不会猜测其等级。可在“查看权限”里选择匹配的定义，或给 `inspect`、`sign`、`deploy` 传 `--definitions <文件路径>`。
+3. 有效缓存只缺权限时，保留密钥、证书和原 ACL，单独申请调试 Profile。重签更换目标设备时也会尝试复用同一签名身份。更新成功后保留旧 Profile 和元数据备份。签名服务拒绝申请、返回的 Profile 缺少已确认的必要权限或设备不匹配时，会报告原因并停止本次签名。
+4. 产物发布前比对内嵌 Profile 和已检查的材料。`install` 只安装指定的已签名文件，不更新签名。
 
 ### 签名与缓存
 

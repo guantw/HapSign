@@ -9,7 +9,7 @@ Maven 生成应用 JAR 与依赖，`scripts/Package.java` 使用本机 JDK 21 �
 java scripts/Package.java --sdk-toolchains <SDK的toolchains目录> --output-dir <仓库外的新目录>
 ```
 
-Windows 使用 `mvnw.cmd`。SDK 目录包含 hdc、配套 libusb、lib/hap-sign-tool.jar 和 NOTICE。本机 SDK 模式保留开发包来源标记，不自动成为公开发行工具链。
+Windows 使用 `mvnw.cmd`。SDK 目录包含 hdc、配套 libusb、lib/hap-sign-tool.jar、lib/PermissionDefinitions.json 和 NOTICE。完整镜像将权限定义和签名器放在同一目录。旧的 prepared 工具链若缺少该文件，请从已锁定的 SDK 重新准备。本机 SDK 模式保留开发包来源标记，不自动成为公开发行工具链。
 
 默认读取 `~/.cache/hapsign/java-build`，支持 `--build-dir` 和 `--jdk`。输出必须是仓库外的新目录。完成镜像后才发布最终目录，失败清理本次暂存文件。最终包不包含构建用 JDK 或第二份 runtime。
 

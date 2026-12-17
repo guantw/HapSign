@@ -46,7 +46,11 @@ final class Cli {
             if (!List.of("devices", "install").contains(command)) option(spec, "--state-dir", false, "Token 和签名材料根目录", paths.state(Settings.load(paths)).toString());
             if (List.of("inspect", "migrate-cache", "sign", "deploy").contains(command)) option(spec, "--work-dir", false, "当前 bundle 的签名材料目录", "");
             if (List.of("doctor", "inspect", "sign", "deploy").contains(command)) option(spec, "--output-dir", false, "签名 HAP 输出目录", paths.output().toString());
-            if (List.of("inspect", "sign", "deploy").contains(command)) flag(spec, "--enable-capability", "尝试使用 system_basic Profile");
+            if (List.of("inspect", "sign", "deploy").contains(command)) {
+                flag(spec, "--enable-capability", "尝试使用 system_basic Profile");
+                flag(spec, "--resign", "对已签名包重新签名，inspect 按重签检查缓存");
+                option(spec, "--definitions", false, "使用指定 SDK 的 PermissionDefinitions.json 分析权限", "");
+            }
             if (List.of("install", "sign", "deploy").contains(command)) option(spec, "--serial", !command.equals("sign"), "目标 HDC 序列号", null);
             if (command.equals("sign")) option(spec, "--device-udid", false, "离线提供可信的 64 位设备 UDID", "");
             if (List.of("sign", "deploy").contains(command)) {
@@ -184,22 +188,31 @@ final class Cli {
             result.addProperty("platform", paths.platform); result.addProperty("hap", hap.toString()); result.addProperty("bundle_name", bundle);
             result.addProperty("capability_mode", value(args, "--profile-type", "normal")); return result;
         }
-        List<JsonObject> warnings = signed ? List.of() : Migrations.warnings(paths, state, work, bundle, capability);
-        if (command.equals("inspect")) return Json.object("ok", true, "command", command, "message", "HAP 检查完成", "platform", paths.platform,
-                "hap", hap.toString(), "bundle_name", bundle, "signed", signed, "paths", directories, "migration_warnings", warnings);
+        boolean resign = enabled(args, "--resign"), passthrough = signed && !resign;
+        Path definitions = enabled(args, "--definitions") ? paths.path(value(args, "--definitions", "")) : paths.permissionDefinitions();
+        List<JsonObject> warnings = passthrough ? List.of() : Migrations.warnings(paths, state, work, bundle, capability);
+        if (command.equals("inspect")) {
+            var permissions = HapPermissions.read(hap, definitions);
+            return Json.object("ok", true, "command", command, "message", signed ? "HAP 已有签名块" : "HAP 未签名", "platform", paths.platform,
+                    "hap", hap.toString(), "bundle_name", bundle, "signed", signed, "paths", directories, "migration_warnings", warnings,
+                    "permissions", permissions.inspect(capability, work));
+        }
         warnings.forEach(warning -> log.warning(Json.string(warning, "summary") + "；" + Json.string(warning, "remediation")));
         String exact = value(args, "--output", "");
         boolean deploy = command.equals("deploy");
         var options = new SignPipeline.Options(hap, bundle, country, value(args, "--device-type", "4"), serial, value(args, "--device-udid", ""),
-                state, work, output, exact.isEmpty() ? null : paths.path(exact), enabled(args, "--overwrite-output"), true, deploy, capability,
-                enabled(args, "--refresh-token"), enabled(args, "--refresh-signing"), browser, port, timeout);
+                state, work, output, exact.isEmpty() ? null : paths.path(exact), enabled(args, "--overwrite-output"), true, deploy, resign, capability,
+                enabled(args, "--refresh-token"), enabled(args, "--refresh-signing"), definitions, browser, port, timeout);
         SignPipeline pipeline = new SignPipeline(paths, options, log, cancellation, null, events);
         pipeline.run();
-        JsonObject result = Json.object("ok", true, "command", command, "message", deploy ? "签名并安装成功" : "签名成功", "bundle_name", bundle,
+        String action = passthrough ? "沿用原签名" : pipeline.resigned ? "重签" : "签名";
+        JsonObject result = Json.object("ok", true, "command", command, "message", action + (deploy ? "并安装成功" : "成功"), "bundle_name", bundle,
                 "serial", serial, "input_hap", hap.toString(), "input_signed", signed, "browser_mode", browser,
-                "requested_capability_mode", signed ? null : capability ? "system-basic" : "normal",
-                "capability_mode", signed ? null : pipeline.capability ? "system-basic" : "normal", "capability_fallback", !signed && capability != pipeline.capability,
+                "resigned", pipeline.resigned, "profile_renewed", pipeline.profileRenewed,
+                "requested_capability_mode", passthrough ? null : capability ? "system-basic" : "normal",
+                "capability_mode", passthrough ? null : pipeline.capability ? "system-basic" : "normal", "capability_fallback", !passthrough && capability != pipeline.capability,
                 "migration_warnings", warnings, "paths", directories, "signed_hap", pipeline.signedHap.toString(), "installed", deploy);
+        if (pipeline.checked != null) result.add("profile_check", pipeline.checked.report());
         if (deploy) {
             try (Installer installer = new Installer(paths, serial, cancellation, log)) {
                 installer.inspectBundle(bundle).entrySet().forEach(e -> result.add(e.getKey(), e.getValue()));
@@ -227,6 +240,7 @@ final class Cli {
         if (json) { System.out.println(Json.GSON.toJson(value)); return; }
         if (value.has("error")) { System.err.println("错误: " + Json.string(value.getAsJsonObject("error"), "message")); return; }
         System.out.println(Json.string(value, "message", "操作完成"));
+        if (value.has("permissions")) System.out.println(HapPermissions.describe(value.getAsJsonObject("permissions")));
         for (String name : List.of("bundle_name", "serial", "signed_hap", "cache_path", "provision_type"))
             if (value.has(name) && !Json.string(value, name).isEmpty()) System.out.println(name + "=" + Json.string(value, name));
         if (value.has("targets")) for (var target : value.getAsJsonArray("targets")) {
