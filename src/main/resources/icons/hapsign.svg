@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tile" x1=".2" y1="0" x2=".76" y2="1">
+      <stop stop-color="#8376ff"/><stop offset=".44" stop-color="#5e49dc"/><stop offset="1" stop-color="#29217c"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".34" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#dedbff"/>
+    </linearGradient>
+    <linearGradient id="ink" x1=".2" y1=".75" x2="1" y2=".43">
+      <stop stop-color="#35e3d5"/><stop offset="1" stop-color="#9cffdc"/>
+    </linearGradient>
+    <path id="tileShape" d="M512 64C300 64 198 64 131 131S64 300 64 512s0 314 67 381 169 67 381 67 314 0 381-67 67-169 67-381 0-314-67-381S724 64 512 64Z"/>
+    <path id="monogram" d="M306 305Q312 258 361 258H465L388 718Q381 766 334 766H231Z M626 304Q633 258 681 258H780L707 718Q700 766 654 766H553Z"/>
+  </defs>
+  <use href="#tileShape" fill="#201257" opacity=".15" transform="translate(0 13)"/>
+  <use href="#tileShape" fill="url(#tile)"/>
+  <use href="#tileShape" fill="none" stroke="#fff" stroke-opacity=".24" stroke-width="7"/>
+  <use href="#monogram" fill="#271768" opacity=".34" transform="translate(0 16)"/>
+  <use href="#monogram" fill="url(#paper)"/>
+  <defs><path id="check" d="M353 484Q378 452 411 475L527 547 805 312Q838 286 828 330L809 422Q805 446 783 465L562 657Q533 682 502 658L321 521Z"/></defs>
+  <use href="#check" fill="#281868" opacity=".5" transform="translate(0 16)"/>
+  <use href="#check" fill="url(#ink)"/>
+</svg>

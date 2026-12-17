@@ -71,11 +71,15 @@ final class MainWindow extends JFrame {
         logPath = log.configureFile(paths, settings);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         setMinimumSize(new Dimension(730, 660)); setSize(850, 760); setLocationRelativeTo(null);
-        setIconImage(icon(128));
+        BufferedImage icon = ImageIO.read(MainWindow.class.getResource("/icons/hapsign.png"));
+        setIconImage(icon);
+        if (java.awt.Taskbar.isTaskbarSupported() && java.awt.Taskbar.getTaskbar().isSupported(java.awt.Taskbar.Feature.ICON_IMAGE))
+            java.awt.Taskbar.getTaskbar().setIconImage(icon);
         JPanel root = new JPanel(new BorderLayout(0, 24)); root.setBackground(BACKGROUND);
         root.setBorder(BorderFactory.createEmptyBorder(30, 34, 24, 34)); setContentPane(root);
         JPanel header = new JPanel(new BorderLayout(16, 0)); header.setOpaque(false);
-        JLabel logo = new JLabel(new javax.swing.ImageIcon(icon(52))); header.add(logo, BorderLayout.WEST);
+        JLabel logo = new JLabel(new javax.swing.ImageIcon(icon.getScaledInstance(52, 52, java.awt.Image.SCALE_SMOOTH)));
+        header.add(logo, BorderLayout.WEST);
         JPanel heading = new JPanel(); heading.setOpaque(false); heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
         heading.add(label("HapSign", 27, true, INK)); heading.add(Box.createVerticalStrut(3)); heading.add(label("轻松签名，安装到你的 HarmonyOS 设备", 13, false, MUTED));
         header.add(heading, BorderLayout.CENTER);
@@ -272,13 +276,6 @@ final class MainWindow extends JFrame {
 
     private static JLabel label(String text, int size, boolean bold, Color color) {
         JLabel label = new JLabel(text); label.setFont(label.getFont().deriveFont(bold ? Font.BOLD : Font.PLAIN, size)); label.setForeground(color); return label;
-    }
-
-    static BufferedImage icon(int size) {
-        BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB); Graphics2D g = image.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON); g.setColor(ACCENT); g.fillRoundRect(0, 0, size, size, size / 3, size / 3);
-        g.setColor(Color.WHITE); g.setStroke(new java.awt.BasicStroke(size / 13f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
-        g.drawPolyline(new int[]{size * 3 / 10, size * 45 / 100, size * 73 / 100}, new int[]{size / 2, size * 64 / 100, size * 35 / 100}, 3); g.dispose(); return image;
     }
 
     private static final class Card extends JPanel {
