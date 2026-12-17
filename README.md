@@ -21,6 +21,25 @@ HarmonyOS HAP 调试签名与安装工具，使用 **Java 21 + Swing + FlatLaf**
 
 包根目录提供 `hapsign`（macOS/Linux）或 `hapsign.cmd`（Windows）。
 
+### Agent 一次调用
+
+按已获授权的任务选一条命令。指定设备时把 `auto` 换成目标序列号。下面的 `--output` 使用新文件名。
+
+```sh
+# 仅签名，可离线复用已有设备授权
+hapsign sign --agent --hap app.hap --output new.hap
+# 为连接的设备重签，不安装
+hapsign sign --agent --hap signed.hap --resign --serial auto --output new.hap
+# 原样安装
+hapsign install --agent --hap signed.hap --serial auto
+# 签名、验签并安装，已签名输入需重签时加 --resign
+hapsign deploy --agent --hap app.hap --serial auto --output new.hap
+```
+
+`--agent` 按需检查工具、迁移风险、设备和权限，调用 SDK 验签，安装后确认包名。成功时标准输出只有一条精简 JSON，无需例行调用 `doctor`、`inspect`、`auth` 或 `devices list`。显式 `--serial auto` 在该模式下只选唯一已连接的 USB 真机候选。候选不唯一、权限定义不明或材料需要迁移时，查看 `error.type` 和具体原因。授权事件仍从 stderr 发出。详见 [Agent 调用与恢复](docs/AGENT_SIGNING.md)。
+
+### 单步命令
+
 ```sh
 hapsign doctor --json
 hapsign inspect --hap app.hap --json
@@ -46,7 +65,7 @@ hapsign deploy --hap app.hap --serial <serial> --json
 | `deploy` | 签名并安装，必须指定 `--serial` |
 | `migrate-cache` | 用户明确旧 Profile 类型后迁移缓存元数据 |
 
-`--json` 的 stdout 只输出一个 JSON 对象，日志和认证事件写入 stderr。退出码为 0 成功、1 操作失败、2 参数或输入无效、130 取消。安装后使用 `bm dump` 确认 bundle，不回读安装包。`signed` 仅表示存在签名块。权限分析不验证签名链或保证设备接受安装。
+`--json` 的 stdout 只输出一个 JSON 对象，日志和认证事件写入 stderr。退出码为 0 成功、1 操作失败、2 参数或输入无效、130 取消。安装后使用 `bm dump` 确认 bundle，不回读安装包。`inspect` 的 `signed` 仅表示存在签名块。`--agent` 的 `verified` 表示 SDK 验签和 Profile 核对通过，不能保证应用能正常运行。
 
 ### 已签名的 HAP 怎么处理
 

@@ -58,10 +58,23 @@ class CliTest {
 
     @Test void disallowsAmbiguousTargetAndUnsignedInstall() throws Exception {
         Path hap = Fixtures.hap(temporary.resolve("unsigned.hap"), false);
+        assertEquals(2, call("install", "--agent", "--hap", hap.toString(), "--serial", "auto").code);
         assertEquals(2, call("sign", "--hap", hap.toString(), "--serial", "device", "--device-udid", Fixtures.UDID, "--json").code);
         assertEquals(2, call("install", "--hap", hap.toString(), "--serial", "device", "--json").code);
         assertEquals(2, call("sign", "--hap", hap.toString(), "--device-udid", "invalid", "--json").code);
         assertEquals(2, call("--hap", hap.toString(), "--json").code);
+    }
+
+    @Test void agentResignReportsDestructiveMigrationBeforeTouchingOutputOrDevice() throws Exception {
+        Path hap = Fixtures.hap(temporary.resolve("signed.hap"), true);
+        Path work = temporary.resolve("signing_files").resolve(Fixtures.BUNDLE);
+        Fixtures.metadata(work, true, true);
+        Result result = call("deploy", "--agent", "--resign", "--hap", hap.toString(), "--serial", "auto");
+        assertEquals(1, result.code);
+        var error = result.json.getAsJsonObject("error");
+        assertEquals("migration_required", Json.string(error, "type"));
+        assertEquals("capability_mode_mismatch", error.getAsJsonArray("migration_warnings").get(0)
+                .getAsJsonObject().getAsJsonArray("reasons").get(0).getAsString());
     }
 
     @Test void cacheStatusAndReuseDoNotPrintCredentials() throws Exception {

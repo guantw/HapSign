@@ -21,6 +21,7 @@ final class Diagnostics implements AutoCloseable {
     final CopyOnWriteArrayList<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
     private final String password;
     private final boolean verbose;
+    boolean quiet;
     private boolean sensitive;
     private FileHandler file;
 
@@ -79,7 +80,7 @@ final class Diagnostics implements AutoCloseable {
     private void log(Level level, String message, boolean includeSensitive) {
         String safe = password.isEmpty() ? message : message.replace(password, "<redacted>");
         if (!includeSensitive) safe = redact(safe);
-        if (verbose || level.intValue() >= Level.INFO.intValue()) System.err.println("[" + level.getName() + "] " + safe);
+        if (verbose || level.intValue() >= (quiet ? Level.WARNING : Level.INFO).intValue()) System.err.println("[" + level.getName() + "] " + safe);
         if (file != null) { file.publish(new LogRecord(level, safe)); file.flush(); }
         if (level.intValue() >= Level.INFO.intValue()) for (Consumer<String> listener : listeners) listener.accept(safe);
     }

@@ -43,10 +43,13 @@ class HttpAndDeviceTest {
         } finally { server.stop(0); }
     }
 
-    @Test void parsesPhysicalAndEmulatorTargetsAndFiltersConnections() {
+    @Test void parsesPhysicalAndEmulatorTargetsAndFiltersConnections() throws Exception {
         var result = Installer.parseTargets("[Empty]\nDEVICE USB Connected host name\n127.0.0.1:1234 TCP Connected emulator\nOFFLINE USB Offline host", false);
         assertEquals(3, result.size()); assertTrue(result.getFirst().get("physical_candidate").getAsBoolean());
         assertTrue(result.get(1).get("likely_emulator").getAsBoolean()); assertEquals(2, Installer.parseTargets("A USB Connected h\nB TCP Connected h\nC USB Offline h", true).size());
+        assertEquals("DEVICE", AgentChecks.physicalSerial(result));
+        assertThrows(AgentChecks.Stop.class, () -> AgentChecks.physicalSerial(result.subList(1, 3)));
+        assertThrows(AgentChecks.Stop.class, () -> AgentChecks.physicalSerial(Installer.parseTargets("A USB Connected\nB USB Connected", true)));
     }
 
     @ParameterizedTest @ValueSource(strings = {"[Fail] install bundle successfully", "INSTALL_FAILED_PERMISSION", "error: install bundle successfully", "nothing happened"})

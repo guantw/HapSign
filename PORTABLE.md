@@ -2,7 +2,17 @@
 
 完整解压后启动 `HapSign.app`（macOS）、`HapSign/HapSign.exe`（Windows）或 `HapSign/bin/HapSign`（Linux）。保留完整目录结构；应用和签名工具共用包内 Java runtime，不需要另装 Java、Python、Qt、Node.js 或 DevEco Studio。
 
-根目录的 `hapsign` / `hapsign.cmd` 为 CLI 入口：
+根目录的 `hapsign` / `hapsign.cmd` 为 CLI 入口。
+
+`sign`、`install`、`deploy` 可以加 `--agent` 一次完成检查、操作和 SDK 验签，返回精简 JSON。安装需要单独授权。此模式的 `--serial auto` 仅选择唯一已连接的 USB 真机候选。也可以直接指定设备序列号。
+
+```sh
+./hapsign sign --agent --hap app.hap --output new.hap
+./hapsign install --agent --hap signed.hap --serial auto
+./hapsign deploy --agent --hap signed.hap --resign --serial auto --output new.hap
+```
+
+### 单步操作
 
 ```sh
 ./hapsign doctor --json

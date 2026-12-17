@@ -160,10 +160,14 @@ final class AppPaths {
     record Toolchain(Path java, Path keytool, Path signer, Path hdc, String source) {
         List<Path> files() { return List.of(java, keytool, signer, hdc); }
         List<String> missing(boolean signing, boolean device) {
+            return missing(signing, device, false);
+        }
+        List<String> missing(boolean signing, boolean device, boolean verify) {
             List<String> problems = new ArrayList<>();
             if (device) check(problems, "HDC", hdc, true);
-            if (signing) {
-                check(problems, "Java", java, true); check(problems, "keytool", keytool, true);
+            if (signing || verify) {
+                check(problems, "Java", java, true);
+                if (signing) check(problems, "keytool", keytool, true);
                 check(problems, "hap-sign-tool.jar", signer, false);
             }
             return problems;

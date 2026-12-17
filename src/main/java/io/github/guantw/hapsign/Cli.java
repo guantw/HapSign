@@ -49,9 +49,13 @@ final class Cli {
             if (List.of("inspect", "sign", "deploy").contains(command)) {
                 flag(spec, "--enable-capability", "尝试使用 system_basic Profile");
                 flag(spec, "--resign", "对已签名包重新签名，inspect 按重签检查缓存");
-                option(spec, "--definitions", false, "使用指定 SDK 的 PermissionDefinitions.json 分析权限", "");
             }
-            if (List.of("install", "sign", "deploy").contains(command)) option(spec, "--serial", !command.equals("sign"), "目标 HDC 序列号", null);
+            if (List.of("inspect", "sign", "install", "deploy").contains(command))
+                option(spec, "--definitions", false, "使用指定 SDK 的 PermissionDefinitions.json 分析权限", "");
+            if (List.of("install", "sign", "deploy").contains(command)) {
+                flag(spec, "--agent", "合并工具、权限、迁移和 SDK 验签检查，输出精简 JSON");
+                option(spec, "--serial", !command.equals("sign"), "目标 HDC 序列号，--agent 下 auto 仅选择唯一已连接 USB 设备", null);
+            }
             if (command.equals("sign")) option(spec, "--device-udid", false, "离线提供可信的 64 位设备 UDID", "");
             if (List.of("sign", "deploy").contains(command)) {
                 option(spec, "--output", false, "签名 HAP 精确输出路径", "");
@@ -83,7 +87,7 @@ final class Cli {
     }
 
     int run(String[] args) {
-        boolean json = Arrays.asList(args).contains("--json");
+        boolean json = Arrays.asList(args).contains("--json") || Arrays.asList(args).contains("--agent");
         String command = Arrays.stream(args).filter(COMMANDS::contains).findFirst().orElse("unknown");
         CommandLine parser = parser();
         CommandLine.ParseResult selected;
@@ -97,9 +101,13 @@ final class Cli {
             failure(command, e.getMessage(), json, "invalid_arguments"); return 2;
         }
         try (Diagnostics log = new Diagnostics(paths, selected.hasMatchedOption("--verbose"))) {
+            log.quiet = enabled(selected, "--agent");
             JsonObject output = execute(command, selected, log);
             emit(output, json);
             return Json.bool(output, "ok", false) ? 0 : 1;
+        } catch (AgentChecks.Stop e) {
+            emit(Json.object("ok", false, "command", command, "error", e.error), true);
+            return 1;
         } catch (Cancellation.Cancelled e) {
             failure(command, e.getMessage(), json, "cancelled"); return 130;
         } catch (IllegalArgumentException | com.google.gson.JsonParseException | java.util.zip.ZipException e) {
@@ -114,6 +122,8 @@ final class Cli {
 
     private static void validate(CommandLine.ParseResult args) {
         String command = args.commandSpec().name();
+        if (command.equals("install") && enabled(args, "--definitions") && !enabled(args, "--agent"))
+            throw new IllegalArgumentException("install 仅在 --agent 下检查 --definitions");
         if (enabled(args, "--serial") && value(args, "--serial", "").isBlank()) throw new IllegalArgumentException("--serial 不能为空");
         if (enabled(args, "--serial") && enabled(args, "--device-udid")) throw new IllegalArgumentException("--serial 与 --device-udid 不能同时使用");
         if (enabled(args, "--overwrite-output") && !enabled(args, "--output")) throw new IllegalArgumentException("--overwrite-output 必须与 --output 一起使用");
@@ -133,6 +143,7 @@ final class Cli {
         Path state = paths.path(value(args, "--state-dir", paths.state(Settings.load(paths)).toString()));
         Path output = paths.path(value(args, "--output-dir", paths.output().toString()));
         String serial = value(args, "--serial", "").strip();
+        boolean agent = enabled(args, "--agent");
         if (command.equals("doctor")) return doctor(paths, state, output);
         if (command.equals("devices")) {
             List<JsonObject> targets;
@@ -141,9 +152,10 @@ final class Cli {
                     "connected_count", targets.stream().filter(t -> t.get("connected").getAsBoolean()).count(), "targets", targets);
         }
         Consumer<JsonObject> events = event -> {
-            if (value(args, "--events", "human").equals("json")) System.err.println("HAPSIGN_EVENT=" + Json.GSON.toJson(event));
+            if (value(args, "--events", agent ? "json" : "human").equals("json")) System.err.println("HAPSIGN_EVENT=" + Json.GSON.toJson(event));
             else {
                 System.err.println("\n请保持 HapSign 运行，并在浏览器中完成华为账号授权。");
+                if (Json.string(event, "method").equals("browser")) return;
                 if (!Json.string(event, "method").equals("manual_loopback")) {
                     String port = Json.string(event, "callback_port");
                     System.err.println("请先从浏览器所在电脑建立私有回调转发，例如：\n  ssh -N -L 127.0.0.1:" + port + ":127.0.0.1:" + port + " <同一SSH目标>");
@@ -172,8 +184,9 @@ final class Cli {
         Path work = workOption.isEmpty() ? state.resolve(bundle) : paths.path(workOption);
         boolean signed = Hap.signed(hap), capability = enabled(args, "--enable-capability");
         JsonObject directories = Json.object("state_dir", state.toString(), "work_dir", work.toString(), "output_dir", output.toString());
-        if (command.equals("install")) {
-            if (!signed) throw new IllegalArgumentException("install 只接受已签名 HAP；请先 sign 或使用 deploy");
+        boolean installOnly = command.equals("install");
+        if (installOnly && !signed) throw new IllegalArgumentException("install 只接受已签名 HAP；请先 sign 或使用 deploy");
+        if (installOnly && !agent) {
             try (Installer installer = new Installer(paths, serial, cancellation, log)) {
                 installer.install(hap);
                 JsonObject result = installer.inspectBundle(bundle);
@@ -197,14 +210,25 @@ final class Cli {
                     "hap", hap.toString(), "bundle_name", bundle, "signed", signed, "paths", directories, "migration_warnings", warnings,
                     "permissions", permissions.inspect(capability, work));
         }
+        boolean deploy = command.equals("deploy") || installOnly;
+        if (agent) AgentChecks.preflight(warnings, paths.toolchain(), !passthrough, deploy || !serial.isEmpty());
         warnings.forEach(warning -> log.warning(Json.string(warning, "summary") + "；" + Json.string(warning, "remediation")));
         String exact = value(args, "--output", "");
-        boolean deploy = command.equals("deploy");
         var options = new SignPipeline.Options(hap, bundle, country, value(args, "--device-type", "4"), serial, value(args, "--device-udid", ""),
                 state, work, output, exact.isEmpty() ? null : paths.path(exact), enabled(args, "--overwrite-output"), true, deploy, resign, capability,
                 enabled(args, "--refresh-token"), enabled(args, "--refresh-signing"), definitions, browser, port, timeout);
         SignPipeline pipeline = new SignPipeline(paths, options, log, cancellation, null, events);
-        pipeline.run();
+        pipeline.run(signed, agent);
+        if (agent) {
+            JsonObject result = Json.object("ok", true, "command", command, "bundle_name", bundle,
+                    "signed_hap", pipeline.signedHap.toString(), "signed", true, "verified", true, "installed", deploy,
+                    "input_signed", signed, "resigned", pipeline.resigned, "profile_renewed", pipeline.profileRenewed,
+                    "apl", pipeline.checked.apl(), "acl_count", pipeline.checked.required().size());
+            if (!serial.isEmpty()) result.addProperty("serial", pipeline.serial);
+            if (capability && !passthrough) result.addProperty("capability_fallback", !pipeline.capability);
+            if (deploy) pipeline.installedBundle.entrySet().forEach(e -> result.add(e.getKey(), e.getValue()));
+            return result;
+        }
         String action = passthrough ? "沿用原签名" : pipeline.resigned ? "重签" : "签名";
         JsonObject result = Json.object("ok", true, "command", command, "message", action + (deploy ? "并安装成功" : "成功"), "bundle_name", bundle,
                 "serial", serial, "input_hap", hap.toString(), "input_signed", signed, "browser_mode", browser,

@@ -64,6 +64,8 @@ final class BrowserLogin {
                     external(loginUrl, activePort, timeout, environment, environment);
                     return await(result, timeout);
                 }
+                if (log.quiet && events != null)
+                    events.accept(Json.object("event", "auth_required", "method", "browser", "expires_in", timeout));
                 if (mode.equals("system")) {
                     openSystem(loginUrl);
                     return await(result, timeout);

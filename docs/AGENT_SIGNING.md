@@ -5,6 +5,39 @@
 Java 应用包使用根目录的 `hapsign.cmd`（Windows）或 `./hapsign`（Linux/macOS）。
 源码构建后可用 `java -jar <build-dir>/hapsign-0.1.0.jar`，其余参数和结果相同。
 
+## 常用任务只执行一条命令
+
+仅检查时用 `inspect --hap app.hap --json`。已获授权的操作按需选一条，使用绝对路径和未占用的输出文件。
+
+```sh
+hapsign sign --agent --hap input.hap --output new.hap
+hapsign sign --agent --hap signed.hap --resign --serial auto --output new.hap
+hapsign install --agent --hap signed.hap --serial auto
+hapsign deploy --agent --hap input.hap --serial auto --output new.hap
+```
+
+仅签名用 `sign`，仅安装用 `install`。只有同时得到签名和安装授权才用 `deploy`。签过名的输入默认保留原签名，明确授权重签时给 `sign` 或 `deploy` 加 `--resign`。优先传用户指定的 serial。显式 `--serial auto` 只在 `--agent` 下选择唯一已连接 USB 真机候选，后续步骤固定该 serial。仅签名省略设备时可离线复用缓存，也可指定可信 `--device-udid`。
+
+`--agent` 默认输出 JSON，按需检查工具、缓存迁移、SDK 权限定义、Profile 授权和设备。复用原签名时检查输入，新签或重签时检查待发布的文件。SDK `verify-app` 通过且导出的 Profile 与包内一致才继续。安装后还会用同一 HDC 会话检查包名。无需先跑下方单步命令，成功后也无需重复检查。保留用户在浏览器中授权的步骤。stderr 默认只输出警告、错误和 `HAPSIGN_EVENT=` JSON 事件。事件的 `method=browser` 表示等待桌面登录，远程登录方法见下文。
+
+退出码 0 且 `ok=true`、`verified=true` 表示本次文件通过检查。读取 `signed_hap`、`input_signed`、`resigned`、`apl`、`acl_count` 和 `profile_renewed`。需要 system_basic 时同时检查实际等级及 `capability_fallback`。安装还要确认 `installed=true`，该结果不代表启动成功。
+
+失败时按 `error.type` 处理。同一错误未经处理不要重复调用。
+
+| 类型 | 处理 |
+| --- | --- |
+| `missing_tools` | 查看 `error.problems`，必要时运行 `doctor --json` 定位工具 |
+| `device_required` / `device_selection_required` | 指定授权目标，自动选择失败时从 `error.serials` 核对候选 |
+| `device_mismatch` / `invalid_profile` / `profile_permissions` | 原签名不适用，核对目标、包名和 ACL 差异，未授权时不得自行重签 |
+| `unknown_permissions` | 查看 `error.permissions`，用 `--definitions` 指定相符的 SDK 权限定义 |
+| `migration_required` | 读取 `error.migration_warnings`，按下文的迁移流程处理 |
+| `signing_refresh_required` | 检查材料目录、设备和证书。默认保护已有密钥及同名团队证书。全量刷新须先备份并获得授权 |
+| `verification_failed` | SDK 验签或 Profile 比对未通过，未发布、未安装 |
+| `install_failed` | 查看错误，解决后可用 `error.signed_hap` 单独安装，无需重签 |
+| `install_unconfirmed` | HDC 返回成功，包名未确认。先核对设备状态，避免重复安装 |
+
+不加 `--agent` 仍使用原有流程和输出。旧版 CLI 不认识此参数时可使用以下单步操作。已执行后失败时保留原错误，不要通过去掉检查重试。
+
 ## 认证规格边界与验证范围
 
 首次认证以及缓存失效后的重新认证，不支持完全无浏览器的纯命令行闭环。Linux CLI
@@ -23,7 +56,7 @@ Java 应用包使用根目录的 `hapsign.cmd`（Windows）或 `./hapsign`（Lin
 该结果不覆盖原生 Linux/远程 SSH、macOS、GUI、USB 或完整签名安装链路；未列入不
 等同于不支持，但发布前应在目标环境执行相应回归。
 
-## 稳定调用顺序
+## 单步操作与故障诊断
 
 ### 1. 诊断运行环境
 

@@ -16,7 +16,7 @@ final class Installer implements AutoCloseable {
     private static final Pattern FATAL = Pattern.compile("(?im)^\\s*(?:\\[fail\\]|error:|connect server failed\\b)|install_failed_");
     private static final Pattern UDID = Pattern.compile("\\b[0-9a-fA-F]{64}\\b");
     private final Path hdc;
-    private final String serial;
+    private String serial;
     private final Cancellation cancellation;
     private final Diagnostics log;
     private final String platform;
@@ -108,6 +108,11 @@ final class Installer implements AutoCloseable {
         result.requireSuccess("hdc list targets");
         if (FATAL.matcher(result.output()).find()) throw new IOException("hdc list targets 失败: " + result.output().strip());
         return parseTargets(result.output(), connectedOnly);
+    }
+
+    String selectPhysical() throws Exception {
+        serial = AgentChecks.physicalSerial(targets(true));
+        return serial;
     }
 
     static List<JsonObject> parseTargets(String output, boolean connectedOnly) {

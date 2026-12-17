@@ -38,6 +38,8 @@ final class SignPipeline {
     private JsonObject app;
     private Path p12, cer, p7b, temporaryDirectory;
     Path signedHap;
+    String serial;
+    JsonObject installedBundle;
     boolean capability;
     private HapPermissions permissions;
     HapPermissions.Check checked;
@@ -47,7 +49,7 @@ final class SignPipeline {
                  BiConsumer<Integer, String> progress, Consumer<JsonObject> events) throws IOException {
         this.paths = paths; this.options = options; this.log = log; this.cancellation = cancellation;
         this.progress = progress; this.events = events; password = paths.env("HAPSIGN_KEYSTORE_PASSWORD", "123456");
-        udid = options.deviceUdid().strip(); capability = options.capability();
+        serial = options.serial(); udid = options.deviceUdid().strip(); capability = options.capability();
         if (!udid.isEmpty() && !Diagnostics.validUdid(udid)) throw new IllegalArgumentException("设备 UDID 必须是 64 位十六进制字符串");
         if (options.output() != null) {
             Path output = options.output().toAbsolutePath().normalize();
@@ -60,22 +62,38 @@ final class SignPipeline {
     }
 
     void run() throws Exception {
+        run(Hap.signed(options.hap()), false);
+    }
+
+    void run(boolean signed, boolean agent) throws Exception {
         cancellation.check();
         update(2, "正在准备");
         try {
-            if (options.install()) step(7, "检测设备连接", () -> udid = installer().udid());
-            boolean signed = Hap.signed(options.hap());
             resigned = signed && options.resign();
-            if (signed && !resigned) {
+            boolean passthrough = signed && !resigned;
+            if (!passthrough || agent) {
+                permissions = HapPermissions.read(options.hap(), options.definitions());
+                if (agent) AgentChecks.requireDefinitions(permissions);
+                if (!permissions.warning().isEmpty()) log.warning(permissions.warning());
+            }
+            if (agent && serial.equals("auto")) serial = installer().selectPhysical();
+            if (options.install() || !serial.isEmpty() && (!passthrough || agent))
+                step(7, "检测设备连接", () -> udid = installer().udid());
+            if (passthrough) {
+                if (agent) {
+                    checked = AgentChecks.checkOriginal(permissions, options.bundle(), udid);
+                    AgentChecks.verify(options.hap(), paths.toolchain(), cancellation);
+                }
                 signedHap = options.hap();
                 if (options.output() != null) publishExisting();
             } else {
-                permissions = HapPermissions.read(options.hap(), options.definitions());
-                if (!permissions.warning().isEmpty()) log.warning(permissions.warning());
-                if (!options.install() && !options.serial().isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
-                if (paths.platform.equals("windows")) Files.createDirectories(options.work());
-                else Files.createDirectories(options.work(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
-                JsonObject cached = options.refreshToken() || options.refreshSigning() ? null : cachedMetadata();
+                boolean refresh = options.refreshToken() || options.refreshSigning();
+                JsonObject cached = refresh ? null : cachedMetadata();
+                boolean preserveIdentity = agent && !refresh;
+                if (preserveIdentity && cached == null && (Files.exists(options.work().resolve("metadata.json"))
+                        || Files.exists(options.work().resolve("auto_debug_" + options.bundle() + ".p12"))))
+                    throw new AgentChecks.Stop("signing_refresh_required", "已有签名材料无法直接复用，替换前请核对设备、有效期及材料目录",
+                            "work_dir", options.work().toString());
                 HapPermissions.Profile previous = null;
                 if (cached != null) {
                     p12 = Path.of(Json.string(cached, "p12_path")); cer = Path.of(Json.string(cached, "cer_path")); p7b = Path.of(Json.string(cached, "p7b_path"));
@@ -99,14 +117,29 @@ final class SignPipeline {
                         if (team.isBlank() || certificateObject.isBlank())
                             throw new IOException("缓存缺少团队或证书信息，无法单独更新 Profile。请核对签名材料目录");
                     }
+                    if (agent && udid.isEmpty())
+                        throw new AgentChecks.Stop("device_required", "无可复用的设备，请指定 --serial、--serial auto 或可信 --device-udid");
                     if (udid.isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
+                    if (paths.platform.equals("windows")) Files.createDirectories(options.work());
+                    else Files.createDirectories(options.work(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
                     authentication = new Authentication(paths, options.state(), cancellation, log, events);
                     login(options.refreshToken());
-                    prepareProfile(cached, previous, plan);
+                    prepareProfile(cached, previous, plan, preserveIdentity);
                 }
-                step(86, resigned ? "重新签名 HAP" : "签名 HAP", this::sign);
+                step(86, resigned ? "重新签名 HAP" : "签名 HAP", () -> sign(agent));
             }
-            if (options.install()) step(95, "安装 HAP 到设备", () -> installer().install(signedHap));
+            if (options.install()) {
+                boolean accepted = false;
+                try {
+                    step(95, "安装 HAP 到设备", () -> installer().install(signedHap));
+                    accepted = true;
+                    if (agent) installedBundle = installer().inspectBundle(options.bundle());
+                } catch (IOException | java.util.concurrent.TimeoutException e) {
+                    if (!agent) throw e;
+                    throw new AgentChecks.Stop(accepted ? "install_unconfirmed" : "install_failed", e.getMessage(),
+                            "signed_hap", signedHap.toString(), "verified", true, "serial", serial);
+                }
+            }
             update(100, options.install() ? "安装完成" : "签名完成");
         } finally {
             if (installer != null) installer.close();
@@ -181,18 +214,20 @@ final class SignPipeline {
         csr = Files.readString(request);
     }
 
-    private void certificate() throws Exception {
+    private void certificate(boolean preserveIdentity) throws Exception {
         if (team.isEmpty()) team = api.team();
         try { api.request("POST", Config.API_AGREEMENT, "", Json.object(), true); }
         catch (Cancellation.Cancelled e) { throw e; }
         catch (Exception e) { log.debug("协议确认未返回成功，继续申请证书"); }
         String name = "auto_debug_" + team + ".cer";
-        try {
-            JsonObject old = api.findCertificate(team, "certName", name);
-            if (old != null && !Json.string(old, "id").isEmpty())
-                api.request("DELETE", Config.API_CERT_DELETE, team, Json.object("certIds", List.of(Json.string(old, "id"))), false);
-        } catch (Cancellation.Cancelled e) { throw e; }
-        catch (Exception e) { log.debug("旧证书清理未完成，继续申请"); }
+        if (!preserveIdentity) {
+            try {
+                JsonObject old = api.findCertificate(team, "certName", name);
+                if (old != null && !Json.string(old, "id").isEmpty())
+                    api.request("DELETE", Config.API_CERT_DELETE, team, Json.object("certIds", List.of(Json.string(old, "id"))), false);
+            } catch (Cancellation.Cancelled e) { throw e; }
+            catch (Exception e) { log.debug("旧证书清理未完成，继续申请"); }
+        }
         JsonObject payload = Json.object("csr", csr, "certName", name, "certType", "1");
         if (capability) payload.addProperty("reqSource", "IDE");
         HuaweiApi.successful(api.request("POST", Config.API_CERT_ADD, team, payload, true), "申请证书");
@@ -203,7 +238,7 @@ final class SignPipeline {
         api.download(certificateObject, team, cer);
     }
 
-    private void prepareProfile(JsonObject cached, HapPermissions.Profile previous, HapPermissions.Check plan) throws Exception {
+    private void prepareProfile(JsonObject cached, HapPermissions.Profile previous, HapPermissions.Check plan, boolean preserveIdentity) throws Exception {
         if (capability) step(38, "查询应用信息", () -> {
             if (team.isEmpty()) team = api.team();
             app = api.app(team, options.bundle());
@@ -219,8 +254,13 @@ final class SignPipeline {
         }
         Set<String> requested = new LinkedHashSet<>(plan.required());
         if (previous == null) {
+            if (preserveIdentity) step(39, "核对团队调试证书", () -> {
+                if (team.isEmpty()) team = api.team();
+                if (api.findCertificate(team, "certName", "auto_debug_" + team + ".cer") != null)
+                    throw new AgentChecks.Stop("signing_refresh_required", "团队已有同名调试证书，请优先指定原签名材料目录，替换可能影响其他应用");
+            });
             step(40, "生成密钥对和 CSR", this::generateKeys);
-            step(52, "申请证书", this::certificate);
+            step(52, "申请证书", () -> certificate(preserveIdentity));
         } else {
             requested.addAll(previous.allowed());
             step(52, "确认原调试证书", () -> {
@@ -296,7 +336,7 @@ final class SignPipeline {
         }
     }
 
-    private void sign() throws Exception {
+    private void sign(boolean agent) throws Exception {
         String name = options.hap().getFileName().toString(); name = name.substring(0, name.length() - 4) + "_signed.hap";
         boolean persistent = options.keep() || options.output() != null;
         if (!persistent) temporaryDirectory = Files.createTempDirectory("hapsign-signed-");
@@ -314,6 +354,7 @@ final class SignPipeline {
             if (!Arrays.equals(Hap.profile(staged), Files.readAllBytes(p7b)))
                 throw new IOException("签名产物未包含已检查的 Profile，未发布文件");
             log.info("产物内嵌 Profile 已核对");
+            if (agent) AgentChecks.verify(staged, tools, cancellation);
             publish(staged, destination, options.output() == null || options.overwrite());
             signedHap = destination;
             if (persistent && options.output() == null) maintainOutputs(destination);
