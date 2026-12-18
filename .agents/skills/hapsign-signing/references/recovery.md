@@ -2,22 +2,11 @@
 
 Read only the relevant section. Check the exit code, `error.type`, `error.message` and `error.next_action` when present. `retryable=true` permits a retry after correcting the cause within the original authorization. For `false` or missing retry guidance, diagnose first. Never loop on the same inputs. Keep stderr diagnostics private.
 
-## Unknown permissions
-
-1. On `unknown_permissions`, read `error.permissions`, `error.compile_sdk_version` and `error.definitions`. The CLI stopped before requesting a Profile. If the version is unavailable, search by permission name.
-2. Look for `PermissionDefinitions.json` in installed command-line SDKs, DevEco Studio and beside `hap-sign-tool.jar`. Check `OHOS_SDK_HOME` and the SDK under `DEVECO_HOME`. A common suffix is `default/openharmony/toolchains/lib/PermissionDefinitions.json`. Revisions at the same API level can differ.
-3. If local definitions are insufficient, search official Huawei developer documentation and SDK releases by public permission name and SDK version. Check availability, `availableLevel` and `provisionEnable`. Use a matching official definition file directly or extract it into a temporary directory from a trusted SDK. Keep private app data local. Do not synthesize a table from web snippets or replace the installed SDK.
-4. Run `hapsign inspect --hap INPUT.hap --definitions FILE --json` with the same signing mode, including `--resign` for a re-sign. Check `permissions.missing_definitions`. An embedded grant can make `unknown_permissions` empty even when definitions are missing. On older versions check that the SDK or module defines all requested names.
-5. When coverage is complete, repeat the authorized command with `--definitions FILE`. Otherwise report the missing names and sources checked. Keep the input intact and clean up any temporary download.
-
 ## Profile and installation
 
-- Compare the actual Profile APL, `required_acls` and `missing_acls`. A normal Profile can include cross-level grants when allowed. ACL counts vary. HapSign can renew an insufficient cached Profile while retaining a compatible key and certificate.
-- `profile_request_rejected` — report the service code. Compare `requested_acls` with `mentioned_permissions`. The response may mention a permission without rejecting that specific permission.
-- `profile_acl_missing` — the returned Profile lacks the listed ACLs. Compare them with `requested_acls` and the actual APL. Signing stopped. Preserve the cache.
-- `ungrantable_permissions` — check the SDK and required APL. Use `--enable-capability` only when the task requires Real Profile/system_basic. A fallback to normal leaves that requirement unmet. Never change levels just to fix missing ACLs.
-- `invalid_profile`, `profile_permissions`, `device_mismatch` or `verification_failed` — report the specific issue. An install-only request never authorizes re-signing.
-- `install_failed` — `error.signed_hap` passed SDK verification. For grant errors inspect that exact file and check the SDK and Profile first. After resolving the cause, reuse the file with `install --agent` if still suitable and authorized.
+- For permission or ACL errors, use [permission diagnosis](permissions.md).
+- `invalid_profile`, `device_mismatch` or `verification_failed` — report the specific issue. An install-only request never authorizes re-signing.
+- `install_failed` — `error.signed_hap` passed SDK verification. After resolving the cause, reuse the file with `install --agent` if still suitable and authorized.
 - `install_unconfirmed` — HDC reported success but the bundle check failed. Report uncertainty and check the same device. Avoid reinstalling just for confirmation.
 
 ## Tools, devices and materials

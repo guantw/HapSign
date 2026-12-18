@@ -21,5 +21,5 @@ Run **one** command for the authorized task. Use `HAPSIGN_CLI` if provided, othe
 - `--agent` includes preflight, ACL checks, SDK verification and JSON. Skip routine extra commands. Require exit 0, `ok=true` and `verified=true`. Re-signing also requires `resigned=true`. Installation also requires `installed=true`. Never read back installed files or infer runtime success.
 - Report `signed_hap`, the bundle and actual outcome. If system_basic was requested, check `apl` and report any `capability_fallback`.
 - On `auth_required`, keep the process running while the user logs in. See [browser handoff](references/recovery.md#browser-handoff) for remote login. Never handle credentials or expose tokens, UDIDs, Profiles or keys.
-- On failure follow [recovery](references/recovery.md). For `unknown_permissions`, look up matching local or official SDK definitions. Never infer service rejection from a missing ACL.
+- Only on failure, read [permission diagnosis](references/permissions.md) for permission, ACL or Profile request errors, or [recovery](references/recovery.md) for other issues.
 - Do not repeat unchanged failures, bypass checks, reverse-engineer the launcher or manually strip signatures or permissions. Obtain approval before cache migration, forced refresh or replacement of a signing identity.

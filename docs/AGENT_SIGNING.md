@@ -42,7 +42,8 @@ hapsign deploy --agent --hap signed.hap --resign --serial auto --output new.hap
 | `install_failed` | 查看安装错误。若涉及权限，先核对该产物的权限声明、实际 APL 和 ACL。解决后若文件仍适用，只用 `install --agent` 安装 `error.signed_hap` |
 | `install_unconfirmed` | HDC 返回成功，包名未确认。先核对设备状态，避免重复安装 |
 
-`install_failed` 中 HDC 指明 `PermissionName` 时，`error` 还会给出该权限的证据。
+遇到权限错误时可按现象查阅[权限排障指引](../.agents/skills/hapsign-signing/references/permissions.md)。
+HDC 在 `install_failed` 中指明 `PermissionName` 时，`error` 还会给出该权限的证据。
 
 | 字段 | 含义 |
 | --- | --- |
