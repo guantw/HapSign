@@ -3,7 +3,7 @@
 本文描述 agent 如何在 Windows、Linux 和 macOS 上半自动完成 HAP 调试签名。账号
 密码、验证码和二次验证始终由用户在浏览器中完成；agent 不需要也不应读取这些信息。
 Java 应用包使用根目录的 `hapsign.cmd`（Windows）或 `./hapsign`（Linux/macOS）。
-源码构建后可用 `java -jar <build-dir>/hapsign-0.1.0.jar`，其余参数和结果相同。
+源码构建后可用 `java -jar <build-dir>/hapsign-0.3.0.jar`，其余参数和结果相同。
 
 ## 常用任务只执行一条命令
 
@@ -64,7 +64,11 @@ hapsign deploy --agent --hap input.hap --serial auto --output new.hap
 hapsign doctor --json
 ```
 
-标准输出是单个 JSON 文档。`capabilities.signing.ok` 表示 Java、keytool 和
+标准输出是单个 JSON 文档。需要区分不同安装版本时，读取 `version` 和 `features`。
+`agent`、`resign`、`acl_check`、`profile_renewal` 分别表示支持 Agent 模式、显式重签、
+ACL 检查和单独更新 Profile。旧版缺少这些字段时，查看实际启动器的子命令
+`--help`，不要只比较版本号。工具是否可用另看 `capabilities`。
+`capabilities.signing.ok` 表示 Java、keytool 和
 hap-sign-tool 可用，`capabilities.device.ok` 表示 HDC 可用；顶层 `ok` 只有两组
 都可用时才为 `true`。仅签名且已有缓存 Profile 或显式提供 UDID 时，可以不要求
 device capability。

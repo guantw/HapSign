@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.guantw</groupId>
   <artifactId>hapsign</artifactId>
-  <version>0.1.0</version>
+  <version>0.3.0</version>
   <name>HapSign</name>
   <description>HarmonyOS debug signing and installation desktop application and CLI</description>
   <properties>
@@ -46,6 +46,7 @@
         <groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version>
         <configuration><archive><manifest>
           <mainClass>io.github.guantw.hapsign.Main</mainClass>
+          <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
           <addClasspath>true</addClasspath><classpathPrefix>lib/</classpathPrefix>
         </manifest></archive></configuration>
       </plugin>

@@ -254,6 +254,7 @@ final class Cli {
         files.forEach((name, path) -> tools.put(name, Json.object("path", path.toAbsolutePath().toString(), "exists", Files.isRegularFile(path),
                 "executable", Files.isRegularFile(path) && (name.equals("hap_sign_tool") || paths.platform.equals("windows") || Files.isExecutable(path)))));
         return Json.object("ok", signing.isEmpty() && device.isEmpty(), "command", "doctor", "message", "环境诊断完成", "platform", paths.platform,
+                "version", Config.VERSION, "features", List.of("agent", "resign", "acl_check", "profile_renewal"),
                 "architecture", System.getProperty("os.arch"), "java", System.getProperty("java.version"), "toolchain_source", toolchain.source(),
                 "paths", Json.object("application_dir", paths.application.toString(), "current_working_dir", System.getProperty("user.dir"), "config_file", paths.config().toString(),
                         "state_dir", state.toString(), "output_dir", output.toString()), "breaking_changes", Migrations.catalog(),

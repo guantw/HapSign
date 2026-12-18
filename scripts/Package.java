@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipFile;
+import javax.xml.xpath.XPathFactory;
+import org.xml.sax.InputSource;
 
 /** Build a native application image from the Maven output, without Python or PyInstaller. */
 class Package {
@@ -41,12 +43,10 @@ class Package {
         if (Files.exists(output)) throw new IllegalArgumentException("Output already exists; choose a new output directory: " + output);
         long toolchainOptions = List.of("--toolchain", "--sdk-toolchains", "--skip-toolchain").stream().filter(options::containsKey).count();
         if (toolchainOptions != 1) throw new IllegalArgumentException("Select exactly one of --toolchain, --sdk-toolchains or --skip-toolchain");
-        Path mainJar;
-        try (var files = Files.list(build)) {
-            List<Path> jars = files.filter(p -> p.getFileName().toString().matches("hapsign-[0-9].*\\.jar")).toList();
-            if (jars.size() != 1) throw new IOException("Run the Maven package task first; expected one application JAR");
-            mainJar = jars.getFirst();
-        }
+        String version = XPathFactory.newInstance().newXPath().evaluate("/*/*[local-name()='version']",
+                new InputSource(repository.resolve("pom.xml").toUri().toString())).strip();
+        Path mainJar = build.resolve("hapsign-" + version + ".jar");
+        if (!Files.isRegularFile(mainJar)) throw new IOException("Run the Maven package task first. Missing " + mainJar);
         for (String tool : List.of("jlink", "jpackage")) if (!Files.isExecutable(jdk.resolve("bin/" + tool + suffix))) throw new IOException("Missing JDK tool: " + tool);
         Files.createDirectories(output.getParent());
         Path stage = Files.createTempDirectory(output.getParent(), ".hapsign-package-");
@@ -106,13 +106,13 @@ class Package {
             Path images = stage.resolve("image");
             List<String> packageCommand = new ArrayList<>(List.of(jdk.resolve("bin/jpackage" + suffix).toString(), "--type", "app-image", "--name", "HapSign", "--input", input.toString(),
                     "--main-jar", "hapsign.jar", "--main-class", "io.github.guantw.hapsign.Main", "--runtime-image", runtime.toString(), "--dest", images.toString(),
-                    "--app-version", platform.equals("macos") ? "1" : "0.1.0", "--vendor", "HapSign", "--icon", icon.toString(), "--java-options", "-Dhapsign.resource.dir=$APPDIR/resources"));
+                    "--app-version", platform.equals("macos") && version.startsWith("0.") ? "1" : version, "--vendor", "HapSign", "--icon", icon.toString(), "--java-options", "-Dhapsign.resource.dir=$APPDIR/resources"));
             if (platform.equals("macos")) {
-                // jpackage requires a positive bundle build number, while the application is 0.1.0.
+                // jpackage requires a positive build number even for 0.x marketing versions.
                 Path resourceDirectory = stage.resolve("macos-resources"); Files.createDirectories(resourceDirectory);
                 try (ZipFile module = new ZipFile(jdk.resolve("jmods/jdk.jpackage.jmod").toFile());
                      var template = module.getInputStream(module.getEntry("classes/jdk/jpackage/internal/resources/Info-lite.plist.template"))) {
-                    Files.writeString(resourceDirectory.resolve("Info.plist"), new String(template.readAllBytes(), StandardCharsets.UTF_8).replace("DEPLOY_BUNDLE_SHORT_VERSION", "0.1.0"));
+                    Files.writeString(resourceDirectory.resolve("Info.plist"), new String(template.readAllBytes(), StandardCharsets.UTF_8).replace("DEPLOY_BUNDLE_SHORT_VERSION", version));
                 }
                 packageCommand.addAll(List.of("--resource-dir", resourceDirectory.toString(), "--mac-package-identifier", "io.github.guantw.hapsign"));
             }

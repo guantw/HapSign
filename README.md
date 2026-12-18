@@ -56,7 +56,7 @@ hapsign deploy --hap app.hap --serial <serial> --json
 
 | 命令 | 行为 |
 | --- | --- |
-| `doctor` | 只读诊断工具链与目录，分别报告签名和设备能力 |
+| `doctor` | 只读诊断工具链与目录，分别报告签名和设备能力，`--json` 还列出版本及支持的功能 |
 | `inspect` | 只读检查包名、签名块、声明权限和 Profile 差异 |
 | `auth [login\|status]` | 认证或查看本地缓存，不操作设备 |
 | `devices [list]` | 枚举 HDC 目标，支持 `--connected-only` |
@@ -105,8 +105,8 @@ stderr 事件保持 `HAPSIGN_EVENT={...}` 格式，包含一次性地址、loopb
 ```sh
 ./mvnw verify
 ./mvnw package
-java -jar ~/.cache/hapsign/java-build/hapsign-0.1.0.jar --help
-java -jar ~/.cache/hapsign/java-build/hapsign-0.1.0.jar --gui
+java -jar ~/.cache/hapsign/java-build/hapsign-0.3.0.jar --help
+java -jar ~/.cache/hapsign/java-build/hapsign-0.3.0.jar --gui
 java scripts/Package.java --sdk-toolchains <SDK的toolchains目录> --output-dir <仓库外的新目录>
 ```
 

@@ -1,7 +1,7 @@
 package io.github.guantw.hapsign;
 
 final class Config {
-    static final String VERSION = "0.1.0";
+    static final String VERSION = java.util.Objects.requireNonNullElse(Config.class.getPackage().getImplementationVersion(), "dev");
     static final String BASE_URL = "https://devecostudio.huawei.com";
     static final String CLOUD_BASE_URL = "https://connect-api.cloud.huawei.com";
     static final String LOGIN_AUTH_PATH = "console/DevEcoIDE/apply";
