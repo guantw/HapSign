@@ -4,6 +4,8 @@
 
 根目录的 `hapsign` / `hapsign.cmd` 为 CLI 入口。
 
+使用 Agent 时，可直接让它读取包根目录的 `skills/hapsign-signing/SKILL.md`，并指定同一包的 CLI 路径。也可将整个 `hapsign-signing` 目录复制到 Agent 的技能目录。权限报错时再读 `references/permissions.md`。
+
 `sign`、`install`、`deploy` 可以加 `--agent` 一次完成检查、操作和 SDK 验签，返回精简 JSON。安装需要单独授权。此模式的 `--serial auto` 仅选择唯一已连接的 USB 真机候选。也可以直接指定设备序列号。
 
 ```sh
@@ -33,4 +35,4 @@ macOS 的默认数据目录位于 .app 旁；Windows/Linux 位于应用镜像根
 
 `doctor` 不启动 HDC。设备检测和安装会使用 HDC：已有服务保持原状，仅清理由任务启动且归属未变化的服务。
 
-`SHA256SUMS` 记录镜像文件哈希。应用保留 runtime legal、依赖许可和工具链来源。本机 SDK 开发包不等于锁定公开工具链的发行包。各平台必须分别构建和验证，详细步骤见源码仓库的 `docs/PACKAGING.md`。
+`SHA256SUMS` 记录应用镜像和 Skill 的文件哈希。应用保留 runtime legal、依赖许可和工具链来源。本机 SDK 开发包不等于锁定公开工具链的发行包。各平台必须分别构建和验证，详细步骤见源码仓库的 `docs/PACKAGING.md`。

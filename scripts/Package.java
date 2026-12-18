@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 import javax.xml.xpath.XPathFactory;
 import org.xml.sax.InputSource;
@@ -129,8 +130,14 @@ class Package {
                 launcher.toFile().setExecutable(true, false);
             }
             Files.copy(repository.resolve("PORTABLE.md"), images.resolve("PORTABLE.md"));
+            Path skill = Path.of("skills", "hapsign-signing");
+            for (String name : List.of("SKILL.md", "agents/openai.yaml", "references/permissions.md", "references/recovery.md")) {
+                Path file = skill.resolve(name);
+                copyTree(repository.resolve(".agents").resolve(file), images.resolve(file));
+            }
             StringBuilder sums = new StringBuilder();
-            try (var files = Files.walk(app)) {
+            try (var appFiles = Files.walk(app); var skillFiles = Files.walk(images.resolve(skill))) {
+                var files = Stream.concat(appFiles, skillFiles);
                 for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
                     MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     try (var stream = Files.newInputStream(file)) { byte[] buffer = new byte[1024 * 1024]; int count; while ((count = stream.read(buffer)) != -1) digest.update(buffer, 0, count); }

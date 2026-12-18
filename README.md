@@ -23,7 +23,7 @@ HarmonyOS HAP 调试签名与安装工具，使用 **Java 21 + Swing + FlatLaf**
 
 ### Agent 一次调用
 
-仓库的 [hapsign-signing](.agents/skills/hapsign-signing/SKILL.md) 同时提供签名与安装指引。按已获授权的任务选一条命令。指定设备时把 `auto` 换成目标序列号。`--output` 使用新文件名。
+[hapsign-signing](.agents/skills/hapsign-signing/SKILL.md) 同时提供签名与安装指引。便携包根目录的 `skills/hapsign-signing/` 带有同一份 Skill。按已获授权的任务选一条命令。指定设备时把 `auto` 换成目标序列号。`--output` 使用新文件名。
 
 ```sh
 # 仅签名，可离线复用已有设备授权

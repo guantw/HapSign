@@ -38,6 +38,8 @@ macOS 可用本机 SDK 生成开发包，但公开锁文件目前没有 macOS �
 
 包根目录另有 hapsign / hapsign.cmd、PORTABLE.md、SHA256SUMS。应用资源在 resources/toolchain/<platform>，Java 依赖在 lib/。不要只复制启动器。
 
+打包器从仓库 `.agents/skills/hapsign-signing/` 复制 Skill 入口、Agent 配置和排障参考到包根目录的 `skills/hapsign-signing/`，并纳入 `SHA256SUMS`。新增通用参考文件时同步更新 `scripts/Package.java` 中的文件清单。打包不读取个人技能目录。
+
 runtime 保留 Swing、HTTP 客户端、loopback 服务、日志、字符集、EC 加密和签名器所需模块；jlink 去掉调试信息、头文件和手册并压缩资源。
 
 默认不打包 Chromium。可选浏览器的相对资源路径：macOS 为 browser/Chromium.app/Contents/MacOS/Chromium，Windows 为 browser/chrome.exe，Linux 为 browser/chrome。打包器不自动下载浏览器，手动提供时必须保留全部运行文件与许可。
