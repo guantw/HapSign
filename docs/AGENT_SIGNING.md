@@ -42,6 +42,16 @@ hapsign deploy --agent --hap signed.hap --resign --serial auto --output new.hap
 | `install_failed` | 查看安装错误。若涉及权限，先核对该产物的权限声明、实际 APL 和 ACL。解决后若文件仍适用，只用 `install --agent` 安装 `error.signed_hap` |
 | `install_unconfirmed` | HDC 返回成功，包名未确认。先核对设备状态，避免重复安装 |
 
+`install_failed` 中 HDC 指明 `PermissionName` 时，`error` 还会给出该权限的证据。
+
+| 字段 | 含义 |
+| --- | --- |
+| `permission`、`declared_in_hap` | 设备报错的权限名及 HAP 是否声明了它 |
+| `sdk_definition_found` | 本次 SDK 权限表是否有可用定义。仅包内定义时为 `false`，未声明或未加载 SDK 表时为 `null` |
+| `apl`、`granted_in_profile` | 安装文件的实际 APL 和该权限是否列在 `allowed-acls`。同级权限可能无需 ACL |
+| `profile_source`、`profile_reused` | `input` 沿用原签名、`cache` 复用缓存，两者均为 `true`。本次申请或更新为 `service`、`false` |
+| `requested_from_service` | 本次申请的 ACL 列表是否包含该权限。未发起申请时为 `null`，无法据此推断历史请求 |
+
 Profile 缺少某项 ACL 不能证明服务端拒绝过该权限。先分清客户端是否申请、服务端是否接受请求、
 返回的 Profile 是否覆盖必要权限。`capability_fallback=true` 只表示未取得请求的能力模式。
 普通 Profile 也可以申请 SDK 允许跨级授权的权限，没有固定的 ACL 数量。

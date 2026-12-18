@@ -14,7 +14,7 @@ import java.util.Set;
 record HapPermissions(List<String> requested, String compileSdkVersion, Path source, Map<String, Definition> definitions,
                       Profile embedded, String warning) {
     private static final List<String> LEVELS = List.of("normal", "system_basic", "system_core");
-    record Definition(int level, boolean provision) {}
+    record Definition(int level, boolean provision, boolean fromSdk) {}
 
     record Profile(String bundle, String apl, Set<String> allowed, List<String> devices, String certificate, String type) {
         static Profile parse(byte[] bytes) throws IOException {
@@ -49,9 +49,9 @@ record HapPermissions(List<String> requested, String compileSdkVersion, Path sou
         if (source != null) {
             JsonObject sdk = Json.read(source);
             if (!sdk.has("definePermissions")) throw new IllegalArgumentException("请选择 SDK 的 PermissionDefinitions.json");
-            collect(sdk, requested, definitions);
+            collect(sdk, requested, definitions, true);
         }
-        collect(module, requested, definitions);
+        collect(module, requested, definitions, false);
         Profile embedded = null;
         String warning = "";
         try {
@@ -63,17 +63,17 @@ record HapPermissions(List<String> requested, String compileSdkVersion, Path sou
         return new HapPermissions(List.copyOf(requested), compileSdkVersion, source, definitions, embedded, warning);
     }
 
-    private static void collect(JsonObject owner, Set<String> requested, Map<String, Definition> definitions) {
+    private static void collect(JsonObject owner, Set<String> requested, Map<String, Definition> definitions, boolean fromSdk) {
         for (var entry : Json.array(owner, "definePermissions")) {
             var value = entry.getAsJsonObject();
             String name = Json.string(value, "name");
             if (!requested.contains(name)) continue;
             int level = LEVELS.indexOf(Json.string(value, "availableLevel", "normal"));
-            if (level >= 0) definitions.putIfAbsent(name, new Definition(level, Json.bool(value, "provisionEnable", false)));
+            if (level >= 0) definitions.putIfAbsent(name, new Definition(level, Json.bool(value, "provisionEnable", false), fromSdk));
         }
     }
 
-    record Check(String apl, List<String> required, List<String> missing, List<String> blocked, List<String> unknown) {
+    record Check(String apl, Set<String> allowed, List<String> required, List<String> missing, List<String> blocked, List<String> unknown) {
         void requireGrantable() throws IOException {
             if (!blocked.isEmpty()) throw new AgentChecks.Stop("ungrantable_permissions",
                     "APL 为 " + apl + "，以下权限不可通过 ACL 跨级申请，请核对应用等级和 SDK 定义：" + String.join("、", blocked),
@@ -101,7 +101,7 @@ record HapPermissions(List<String> requested, String compileSdkVersion, Path sou
                 else blocked.add(name);
             }
         }
-        return new Check(apl, required, required.stream().filter(name -> !allowed.contains(name)).toList(), blocked, unknown);
+        return new Check(apl, allowed, required, required.stream().filter(name -> !allowed.contains(name)).toList(), blocked, unknown);
     }
 
     Check check(Profile profile) { return check(profile.apl(), profile.allowed()); }

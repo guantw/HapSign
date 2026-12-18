@@ -6,6 +6,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -60,5 +61,24 @@ class HttpAndDeviceTest {
     @Test void acceptsSuccessWithErrorWordInFilename() throws Exception {
         Installer.verifyInstall(new Processes.Result(0, "install /data/local/tmp/error.hap\ninstall bundle successfully"));
         assertThrows(java.io.IOException.class, () -> Installer.verifyInstall(new Processes.Result(1, "install bundle successfully")));
+    }
+
+    @Test void distinguishesCachedGrantFromOmittedAclRequest() throws Exception {
+        String name = "ohos.permission.READ_WRITE_USB_DEV";
+        Path definitions = temporary.resolve("PermissionDefinitions.json");
+        Json.write(definitions, Json.object("definePermissions", List.of(Json.object("name", name, "availableLevel", "normal"))));
+        var permissions = HapPermissions.read(Fixtures.hap(temporary.resolve("app.hap"), false), definitions);
+        var failure = assertThrows(java.io.IOException.class, () -> Installer.verifyInstall(new Processes.Result(0,
+                "[Fail] install failed due to grant request permissions failed.\nPermissionName: " + name)));
+        var cached = Json.object("message", failure.getMessage());
+        AgentChecks.addPermissionEvidence(cached, permissions, permissions.check("normal", Set.of(name)), null, false);
+        assertEquals(name, Json.string(cached, "permission"));
+        assertTrue(cached.get("granted_in_profile").getAsBoolean());
+        assertTrue(cached.get("requested_from_service").isJsonNull());
+
+        var issued = Json.object("message", failure.getMessage());
+        AgentChecks.addPermissionEvidence(issued, permissions, permissions.check("normal", Set.of()), Set.of(), false);
+        assertFalse(issued.get("requested_from_service").getAsBoolean());
+        assertFalse(issued.get("granted_in_profile").getAsBoolean());
     }
 }

@@ -42,6 +42,7 @@ final class SignPipeline {
     JsonObject installedBundle;
     boolean capability;
     private HapPermissions permissions;
+    private Set<String> requestedAcls;
     HapPermissions.Check checked;
     boolean resigned, profileRenewed;
 
@@ -138,9 +139,11 @@ final class SignPipeline {
                     if (agent) installedBundle = installer().inspectBundle(options.bundle());
                 } catch (IOException | java.util.concurrent.TimeoutException e) {
                     if (!agent) throw e;
-                    throw new AgentChecks.Stop(accepted ? "install_unconfirmed" : "install_failed", e.getMessage(),
+                    var stop = new AgentChecks.Stop(accepted ? "install_unconfirmed" : "install_failed", e.getMessage(),
                             accepted ? "先在原设备确认包名，不要重复安装。" : "先排查安装错误。重试时仅用 install --agent 安装已验签的 signed_hap。",
                             false, "signed_hap", signedHap.toString(), "verified", true, "serial", serial);
+                    if (!accepted) AgentChecks.addPermissionEvidence(stop.error, permissions, checked, requestedAcls, passthrough);
+                    throw stop;
                 }
             }
             update(100, options.install() ? "安装完成" : "签名完成");
@@ -277,6 +280,7 @@ final class SignPipeline {
         if (previous != null && previous.covers(udid)) step(64, "确认调试设备", () -> deviceId = api.deviceId(team, udid));
         else step(64, "注册调试设备", () -> deviceId = api.registerDevice(team, udid, options.deviceType()));
         step(75, previous == null ? "创建调试 Profile" : "保留密钥和证书，更新调试 Profile", () -> provision(requested, cached, previous));
+        requestedAcls = requested;
     }
 
     private void provision(Set<String> requested, JsonObject cached, HapPermissions.Profile previous) throws Exception {

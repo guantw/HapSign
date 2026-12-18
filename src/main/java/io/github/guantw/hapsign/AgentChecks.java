@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Checks that would otherwise require separate CLI invocations and decisions by the caller. */
 final class AgentChecks {
@@ -67,6 +69,27 @@ final class AgentChecks {
             throw new Stop("device_mismatch", "原调试签名未包含目标设备",
                     "核对目标设备，仅在已获重签授权时使用 --resign。", false);
         return check;
+    }
+
+    static void addPermissionEvidence(JsonObject error, HapPermissions permissions, HapPermissions.Check profile,
+                                      Set<String> requestedAcls, boolean passthrough) {
+        var match = Pattern.compile("(?i)\\bPermissionName\\h*[:=]\\h*(\\w+(?:\\.\\w+)+)").matcher(Json.string(error, "message"));
+        if (!match.find()) return;
+        String name = match.group(1);
+        boolean declared = permissions.requested().contains(name);
+        var definition = permissions.definitions().get(name);
+        boolean granted = profile.allowed().contains(name);
+        error.addProperty("permission", name);
+        error.addProperty("declared_in_hap", declared);
+        // Only declared permissions were looked up. The HAP can supply a definition missing from the SDK.
+        error.addProperty("sdk_definition_found", !declared || permissions.source() == null ? null : definition != null && definition.fromSdk());
+        error.addProperty("apl", profile.apl());
+        error.addProperty("granted_in_profile", granted);
+        error.addProperty("profile_source", passthrough ? "input" : requestedAcls == null ? "cache" : "service");
+        error.addProperty("profile_reused", requestedAcls == null);
+        error.addProperty("requested_from_service", requestedAcls == null ? null : requestedAcls.contains(name));
+        error.addProperty("next_action", granted ? "Profile 已列出该 ACL，核对目标系统版本、设备类型和应用等级限制。"
+                : "核对 SDK 定义、实际 APL 和本次 ACL 请求。缺少 ACL 不能证明服务端拒绝。");
     }
 
     static void verify(Path hap, AppPaths.Toolchain tools, Cancellation cancellation) throws Exception {
