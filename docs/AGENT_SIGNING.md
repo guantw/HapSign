@@ -22,7 +22,9 @@ hapsign deploy --agent --hap input.hap --serial auto --output new.hap
 
 退出码 0 且 `ok=true`、`verified=true` 表示本次文件通过检查。读取 `signed_hap`、`input_signed`、`resigned`、`apl`、`acl_count` 和 `profile_renewed`。需要 system_basic 时同时检查实际等级及 `capability_fallback`。安装还要确认 `installed=true`，该结果不代表启动成功。
 
-失败时按 `error.type` 处理。同一错误未经处理不要重复调用。
+失败时按 `error.type` 和 `error.message` 处理。Agent 检查发现可定位的问题时会给出
+`error.next_action` 和 `error.retryable`。只有 `retryable=true` 且按提示修正了输入或工具后，
+才可在原授权范围内重试。遇到 `false` 或没有该字段时先诊断，不自动重复原命令。
 
 | 类型 | 处理 |
 | --- | --- |
@@ -30,11 +32,19 @@ hapsign deploy --agent --hap input.hap --serial auto --output new.hap
 | `device_required` / `device_selection_required` | 指定授权目标，自动选择失败时从 `error.serials` 核对候选 |
 | `device_mismatch` / `invalid_profile` / `profile_permissions` | 原签名不适用，核对目标、包名和 ACL 差异，未授权时不得自行重签 |
 | `unknown_permissions` | 查看 `error.permissions`，用 `--definitions` 指定相符的 SDK 权限定义 |
+| `ungrantable_permissions` | `error.apl` 下不允许通过 ACL 跨级申请所列权限，先核对应用等级和 SDK 定义 |
+| `profile_request_rejected` | 服务端返回非零 `error.service_code`。对照 `requested_acls` 和 `mentioned_permissions`，服务端提到某权限并不能证明该权限被拒 |
+| `profile_acl_missing` | 下载的 Profile 未覆盖 `missing_acls`，尚未签名。核对 `requested_acls`、实际 `apl` 和 SDK 定义，保留原材料 |
 | `migration_required` | 读取 `error.migration_warnings`，按下文的迁移流程处理 |
 | `signing_refresh_required` | 检查材料目录、设备和证书。默认保护已有密钥及同名团队证书。全量刷新须先备份并获得授权 |
 | `verification_failed` | SDK 验签或 Profile 比对未通过，未发布、未安装 |
-| `install_failed` | 查看错误，解决后可用 `error.signed_hap` 单独安装，无需重签 |
+| `install_failed` | 查看安装错误。若涉及权限，先核对该产物的权限声明、实际 APL 和 ACL。解决后若文件仍适用，只用 `install --agent` 安装 `error.signed_hap` |
 | `install_unconfirmed` | HDC 返回成功，包名未确认。先核对设备状态，避免重复安装 |
+
+Profile 缺少某项 ACL 不能证明服务端拒绝过该权限。先分清客户端是否申请、服务端是否接受请求、
+返回的 Profile 是否覆盖必要权限。`capability_fallback=true` 只表示未取得请求的能力模式。
+普通 Profile 也可以申请 SDK 允许跨级授权的权限，没有固定的 ACL 数量。
+不要为了修复 ACL 缺项自行切换等级、刷新证书、删除权限或修改签名工具。
 
 不加 `--agent` 仍使用原有流程和输出。旧版 CLI 不认识此参数时可使用以下单步操作。已执行后失败时保留原错误，不要通过去掉检查重试。
 

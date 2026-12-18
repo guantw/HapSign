@@ -106,7 +106,8 @@ final class Cli {
             emit(output, json);
             return Json.bool(output, "ok", false) ? 0 : 1;
         } catch (AgentChecks.Stop e) {
-            emit(Json.object("ok", false, "command", command, "error", e.error), true);
+            if (enabled(selected, "--agent")) emit(Json.object("ok", false, "command", command, "error", e.error), true);
+            else failure(command, e.getMessage(), json, "operation_failed");
             return 1;
         } catch (Cancellation.Cancelled e) {
             failure(command, e.getMessage(), json, "cancelled"); return 130;

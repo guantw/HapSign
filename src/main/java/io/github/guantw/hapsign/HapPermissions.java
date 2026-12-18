@@ -73,7 +73,10 @@ record HapPermissions(List<String> requested, Path source, Map<String, Definitio
 
     record Check(String apl, List<String> required, List<String> missing, List<String> blocked, List<String> unknown) {
         void requireGrantable() throws IOException {
-            if (!blocked.isEmpty()) throw new IOException("APL 为 " + apl + "，以下权限不可通过 ACL 跨级申请，请核对应用等级和 SDK 定义：" + String.join("、", blocked));
+            if (!blocked.isEmpty()) throw new AgentChecks.Stop("ungrantable_permissions",
+                    "APL 为 " + apl + "，以下权限不可通过 ACL 跨级申请，请核对应用等级和 SDK 定义：" + String.join("、", blocked),
+                    "核对 SDK 定义与所需应用等级，不要自行切换能力模式或删权限。", false,
+                    "apl", apl, "ungrantable_permissions", blocked);
         }
 
         JsonObject report() {

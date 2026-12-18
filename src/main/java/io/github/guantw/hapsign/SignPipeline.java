@@ -93,6 +93,7 @@ final class SignPipeline {
                 if (preserveIdentity && cached == null && (Files.exists(options.work().resolve("metadata.json"))
                         || Files.exists(options.work().resolve("auto_debug_" + options.bundle() + ".p12"))))
                     throw new AgentChecks.Stop("signing_refresh_required", "已有签名材料无法直接复用，替换前请核对设备、有效期及材料目录",
+                            "优先找回可复用的材料。替换密钥或证书前需备份并取得授权。", false,
                             "work_dir", options.work().toString());
                 HapPermissions.Profile previous = null;
                 if (cached != null) {
@@ -118,7 +119,8 @@ final class SignPipeline {
                             throw new IOException("缓存缺少团队或证书信息，无法单独更新 Profile。请核对签名材料目录");
                     }
                     if (agent && udid.isEmpty())
-                        throw new AgentChecks.Stop("device_required", "无可复用的设备，请指定 --serial、--serial auto 或可信 --device-udid");
+                        throw new AgentChecks.Stop("device_required", "无可复用的设备",
+                                "使用已授权的 --serial、--serial auto 或可信的 --device-udid。", true);
                     if (udid.isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
                     if (paths.platform.equals("windows")) Files.createDirectories(options.work());
                     else Files.createDirectories(options.work(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
@@ -137,7 +139,8 @@ final class SignPipeline {
                 } catch (IOException | java.util.concurrent.TimeoutException e) {
                     if (!agent) throw e;
                     throw new AgentChecks.Stop(accepted ? "install_unconfirmed" : "install_failed", e.getMessage(),
-                            "signed_hap", signedHap.toString(), "verified", true, "serial", serial);
+                            accepted ? "先在原设备确认包名，不要重复安装。" : "先排查安装错误。重试时仅用 install --agent 安装已验签的 signed_hap。",
+                            false, "signed_hap", signedHap.toString(), "verified", true, "serial", serial);
                 }
             }
             update(100, options.install() ? "安装完成" : "签名完成");
@@ -257,7 +260,8 @@ final class SignPipeline {
             if (preserveIdentity) step(39, "核对团队调试证书", () -> {
                 if (team.isEmpty()) team = api.team();
                 if (api.findCertificate(team, "certName", "auto_debug_" + team + ".cer") != null)
-                    throw new AgentChecks.Stop("signing_refresh_required", "团队已有同名调试证书，请优先指定原签名材料目录，替换可能影响其他应用");
+                    throw new AgentChecks.Stop("signing_refresh_required", "团队已有同名调试证书，替换可能影响其他应用",
+                            "优先指定原签名材料目录。替换证书前需备份并取得授权。", false);
             });
             step(40, "生成密钥对和 CSR", this::generateKeys);
             step(52, "申请证书", () -> certificate(preserveIdentity));
@@ -284,11 +288,15 @@ final class SignPipeline {
         }
         log.info("申请 Profile ACL（" + requested.size() + "）" + String.join("、", requested));
         JsonObject response = api.request("POST", capability ? Config.API_REAL_PROVISION_ADD : Config.API_TEST_PROVISION_ADD, team, payload, false);
-        if (!HuaweiApi.code(response).equals("0")) {
+        String code = HuaweiApi.code(response);
+        if (code.isBlank()) throw new IOException("创建 Profile 的响应缺少结果码");
+        if (!code.equals("0")) {
             String details = response.toString();
-            var rejected = requested.stream().filter(details::contains).toList();
-            throw new IOException("创建 Profile 失败（" + HuaweiApi.code(response) + "），请核对账号可申请的调试权限。"
-                    + (rejected.isEmpty() ? "本次请求：" + String.join("、", requested) : "服务端提到的权限：" + String.join("、", rejected)));
+            var mentioned = requested.stream().filter(details::contains).toList();
+            throw new AgentChecks.Stop("profile_request_rejected", "创建 Profile 失败（" + code + "），请核对账号可申请的调试权限。"
+                    + (mentioned.isEmpty() ? "本次请求：" + String.join("、", requested) : "服务端提到的权限：" + String.join("、", mentioned)),
+                    "核对服务端错误码和请求的 ACL。未确认原因前不要重复申请或切换能力模式。", false,
+                    "service_code", Diagnostics.redact(code), "requested_acls", requested, "mentioned_permissions", mentioned);
         }
         JsonObject target = capability && response.has("provisionInfo") && response.get("provisionInfo").isJsonObject() ? response.getAsJsonObject("provisionInfo") : response;
         String url = Json.string(target, "provisionFileUrl"), id = Json.string(target, "id");
@@ -307,7 +315,10 @@ final class SignPipeline {
             checked.requireGrantable();
             var missing = new LinkedHashSet<>(checked.missing());
             if (previous != null) previous.allowed().stream().filter(name -> !profile.allowed().contains(name)).forEach(missing::add);
-            if (!missing.isEmpty()) throw new IOException("下载的 Profile 缺少 ACL，未签名。请核对调试权限：" + String.join("、", missing));
+            if (!missing.isEmpty()) throw new AgentChecks.Stop("profile_acl_missing",
+                    "下载的 Profile 缺少 ACL，未签名。请核对调试权限：" + String.join("、", missing),
+                    "对照请求和返回的 ACL，核对权限定义与实际 APL。不要删权限或刷新证书。", false,
+                    "apl", profile.apl(), "requested_acls", requested, "missing_acls", missing);
             JsonObject updated;
             if (cached != null) {
                 Files.copy(metadata, downloaded.resolveSibling(downloaded.getFileName() + ".previous.json"));

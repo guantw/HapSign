@@ -12,11 +12,13 @@ final class AgentChecks {
     static final class Stop extends IOException {
         final JsonObject error;
 
-        Stop(String type, String message, Object... details) {
+        Stop(String type, String message, String nextAction, boolean retryable, Object... details) {
             super(message);
             error = Json.object(details);
             error.addProperty("type", type);
             error.addProperty("message", Diagnostics.redact(java.util.Objects.toString(message, "操作失败")));
+            error.addProperty("next_action", nextAction);
+            error.addProperty("retryable", retryable);
         }
     }
 
@@ -26,7 +28,8 @@ final class AgentChecks {
         if (candidates.size() != 1)
             throw new Stop("device_selection_required",
                     candidates.isEmpty() ? "没有已连接的 USB 真机候选，请连接设备或明确指定 --serial"
-                            : "已连接多台 USB 设备，请选择目标并指定 --serial", "serials", candidates);
+                            : "已连接多台 USB 设备，请选择目标并指定 --serial",
+                    "核对 USB 连接和授权，目标不唯一时请用户指定设备。", false, "serials", candidates);
         return candidates.getFirst();
     }
 
@@ -34,27 +37,33 @@ final class AgentChecks {
         var decisions = warnings.stream().filter(w -> Json.bool(w, "destructive", false)
                 && Json.bool(w, "requires_user_decision", false)).toList();
         if (!decisions.isEmpty())
-            throw new Stop("migration_required", "签名材料需要用户确认，请先处理兼容性提示", "migration_warnings", decisions);
+            throw new Stop("migration_required", "签名材料需要用户确认",
+                    "核对原签名材料目录和能力模式，迁移或替换前说明影响并取得授权。", false, "migration_warnings", decisions);
         var missing = tools.missing(signing, device, true);
-        if (!missing.isEmpty()) throw new Stop("missing_tools", "缺少本次操作需要的工具", "problems", missing);
+        if (!missing.isEmpty()) throw new Stop("missing_tools", "缺少本次操作需要的工具",
+                "用 doctor --json 核对启动器和工具路径，找到完整工具链后再试。", true, "problems", missing);
     }
 
     static void requireDefinitions(HapPermissions permissions) throws Stop {
         var unknown = permissions.requested().stream().filter(name -> !permissions.definitions().containsKey(name)).toList();
         if (!unknown.isEmpty())
-            throw new Stop("unknown_permissions", "请用 --definitions 指定匹配的 SDK 权限定义", "permissions", unknown);
+            throw new Stop("unknown_permissions", "当前 SDK 权限定义不完整",
+                    "查找匹配的本机或官方 SDK 权限表，确认覆盖缺项后用 --definitions 指定。", true, "permissions", unknown);
     }
 
     static HapPermissions.Check checkOriginal(HapPermissions permissions, String bundle, String udid) throws Stop {
         var profile = permissions.embedded();
         if (profile == null || !profile.bundle().equals(bundle))
-            throw new Stop("invalid_profile", "原签名 Profile 无法读取或包名不匹配，请核对输入 HAP");
+            throw new Stop("invalid_profile", "原签名 Profile 无法读取或包名不匹配",
+                    "核对输入文件和包名，保留原包。", false);
         var check = permissions.check(profile);
         if (!check.blocked().isEmpty() || !check.missing().isEmpty())
-            throw new Stop("profile_permissions", "原签名未覆盖必要权限，请核对应用等级和重签授权",
+            throw new Stop("profile_permissions", "原签名未覆盖必要权限",
+                    "核对权限定义和原签名 APL，仅在已获重签授权时使用 --resign。", false,
                     "missing_acls", check.missing(), "ungrantable_permissions", check.blocked());
         if (!udid.isEmpty() && profile.type().equals("debug") && !profile.covers(udid))
-            throw new Stop("device_mismatch", "原调试签名未包含目标设备，请确认目标或获得重签授权");
+            throw new Stop("device_mismatch", "原调试签名未包含目标设备",
+                    "核对目标设备，仅在已获重签授权时使用 --resign。", false);
         return check;
     }
 
@@ -68,7 +77,8 @@ final class AgentChecks {
                     Duration.ofMinutes(5), cancellation);
             if (result.code() != 0 || !Files.isRegularFile(chain) || Files.size(chain) == 0 || !Files.isRegularFile(profile)
                     || !java.util.Arrays.equals(Files.readAllBytes(profile), Hap.profile(hap)))
-                throw new Stop("verification_failed", "SDK 验签未通过或导出的 Profile 与包内不符，未发布或安装");
+                throw new Stop("verification_failed", "SDK 验签未通过或导出的 Profile 与包内不符，未发布或安装",
+                        "检查签名工具和输入文件，保留原包，勿跳过验签。", false);
         } finally {
             Files.deleteIfExists(profile);
             Files.deleteIfExists(chain);
