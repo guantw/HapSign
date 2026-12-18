@@ -1,6 +1,6 @@
 interface:
-  display_name: "HapSign HAP Signing"
-  short_description: "Inspect, debug-sign, and install HarmonyOS HAPs"
+  display_name: "HapSign"
+  short_description: "Inspect, sign, re-sign and install HarmonyOS HAPs"
   default_prompt: "Use $hapsign-signing to inspect and debug-sign this authorized HarmonyOS HAP."
 
 policy:

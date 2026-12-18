@@ -1,19 +1,25 @@
 ---
 name: hapsign-signing
-description: Inspect, debug-sign, re-sign, or troubleshoot HarmonyOS HAPs with HapSign. For device installation use hapsign-hap-deploy.
+description: Inspect, debug-sign, re-sign, install or deploy HarmonyOS HAPs with HapSign. Use for device selection, Profile ACLs, SDK permission lookup and installation errors.
 ---
 
-# Sign a HAP
+# HapSign
 
-For authorized debug signing, run one command with absolute paths and a fresh output. Use `HAPSIGN_CLI` if provided, otherwise the packaged `hapsign` (`hapsign.cmd` on Windows) or the launcher on PATH.
+Run **one** command for the authorized task. Use `HAPSIGN_CLI` if provided, otherwise the packaged launcher (`hapsign.cmd` on Windows) or `hapsign` on PATH. Use absolute paths and a fresh output.
 
-```sh
-hapsign sign --agent --hap INPUT.hap --output NEW.hap
-```
+| Request | Command |
+| --- | --- |
+| Inspect only | `hapsign inspect --hap INPUT.hap --json` |
+| Sign only | `hapsign sign --agent --hap INPUT.hap --output NEW.hap` |
+| Re-sign only | `hapsign sign --agent --hap SIGNED.hap --resign --output NEW.hap` |
+| Install the exact file | `hapsign install --agent --hap SIGNED.hap --serial auto` |
+| Sign and install | `hapsign deploy --agent --hap INPUT.hap --serial auto --output NEW.hap` |
+| Re-sign and install | `hapsign deploy --agent --hap SIGNED.hap --resign --serial auto --output NEW.hap` |
 
-- Add `--resign` only for an authorized re-sign. Otherwise a signed input is verified and copied unchanged.
-- Use the requested `--serial SERIAL`. Without a target the CLI can reuse a cached device offline. For a connected device with no specified serial, `--serial auto` selects the sole USB candidate. Use `--device-udid` only for a trusted, authorized offline target.
-- `--agent` includes preflight, ACL checks, SDK verification and JSON. Skip routine version, doctor, inspect, auth and post-sign calls. For an **inspection only** request use `hapsign inspect --hap INPUT.hap --json` instead.
-- Require exit 0, `ok` and `verified`. Report `signed_hap` and whether the signature changed. Check `apl` and `capability_fallback` if system_basic was requested. Signing never authorizes installation.
-
-On `auth_required`, keep the process running for user login. Never handle credentials or expose tokens, UDIDs, Profiles or keys. Do not force refresh, overwrite outputs or migrate without explicit approval. Follow [recovery](references/recovery.md) only for errors, remote login, special modes or an older CLI.
+- Signing and installation require separate authorization. Use `--resign` only to replace a signature with permission. Otherwise a signed input keeps its signature.
+- Use the user's serial when given. For a connected device `--serial auto` selects the sole USB candidate. Never guess or switch targets. For signing alone, add the requested target or omit it to reuse a cached device offline. Use `--device-udid` only for a trusted, authorized offline target.
+- `--agent` includes preflight, ACL checks, SDK verification and JSON. Skip routine extra commands. Require exit 0, `ok=true` and `verified=true`. Re-signing also requires `resigned=true`. Installation also requires `installed=true`. Never read back installed files or infer runtime success.
+- Report `signed_hap`, the bundle and actual outcome. If system_basic was requested, check `apl` and report any `capability_fallback`.
+- On `auth_required`, keep the process running while the user logs in. See [browser handoff](references/recovery.md#browser-handoff) for remote login. Never handle credentials or expose tokens, UDIDs, Profiles or keys.
+- On failure follow [recovery](references/recovery.md). For `unknown_permissions`, look up matching local or official SDK definitions. Never infer service rejection from a missing ACL.
+- Do not repeat unchanged failures, bypass checks, reverse-engineer the launcher or manually strip signatures or permissions. Obtain approval before cache migration, forced refresh or replacement of a signing identity.

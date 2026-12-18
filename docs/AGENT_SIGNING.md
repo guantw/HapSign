@@ -14,13 +14,14 @@ hapsign sign --agent --hap input.hap --output new.hap
 hapsign sign --agent --hap signed.hap --resign --serial auto --output new.hap
 hapsign install --agent --hap signed.hap --serial auto
 hapsign deploy --agent --hap input.hap --serial auto --output new.hap
+hapsign deploy --agent --hap signed.hap --resign --serial auto --output new.hap
 ```
 
 仅签名用 `sign`，仅安装用 `install`。只有同时得到签名和安装授权才用 `deploy`。签过名的输入默认保留原签名，明确授权重签时给 `sign` 或 `deploy` 加 `--resign`。优先传用户指定的 serial。显式 `--serial auto` 只在 `--agent` 下选择唯一已连接 USB 真机候选，后续步骤固定该 serial。仅签名省略设备时可离线复用缓存，也可指定可信 `--device-udid`。
 
 `--agent` 默认输出 JSON，按需检查工具、缓存迁移、SDK 权限定义、Profile 授权和设备。复用原签名时检查输入，新签或重签时检查待发布的文件。SDK `verify-app` 通过且导出的 Profile 与包内一致才继续。安装后还会用同一 HDC 会话检查包名。无需先跑下方单步命令，成功后也无需重复检查。保留用户在浏览器中授权的步骤。stderr 默认只输出警告、错误和 `HAPSIGN_EVENT=` JSON 事件。事件的 `method=browser` 表示等待桌面登录，远程登录方法见下文。
 
-退出码 0 且 `ok=true`、`verified=true` 表示本次文件通过检查。读取 `signed_hap`、`input_signed`、`resigned`、`apl`、`acl_count` 和 `profile_renewed`。需要 system_basic 时同时检查实际等级及 `capability_fallback`。安装还要确认 `installed=true`，该结果不代表启动成功。
+退出码 0 且 `ok=true`、`verified=true` 表示本次文件通过检查。重签必须确认 `resigned=true`，原样安装必须保留指定文件。读取 `signed_hap`、`input_signed`、`apl`、`acl_count` 和 `profile_renewed`。需要 system_basic 时同时检查实际等级及 `capability_fallback`。安装还要确认 `installed=true`，该结果不代表启动成功。
 
 失败时按 `error.type` 和 `error.message` 处理。Agent 检查发现可定位的问题时会给出
 `error.next_action` 和 `error.retryable`。只有 `retryable=true` 且按提示修正了输入或工具后，
@@ -46,7 +47,7 @@ Profile 缺少某项 ACL 不能证明服务端拒绝过该权限。先分清客�
 普通 Profile 也可以申请 SDK 允许跨级授权的权限，没有固定的 ACL 数量。
 不要为了修复 ACL 缺项自行切换等级、刷新证书、删除权限或修改签名工具。
 
-不加 `--agent` 仍使用原有流程和输出。旧版 CLI 不认识此参数时可使用以下单步操作。已执行后失败时保留原错误，不要通过去掉检查重试。
+不加 `--agent` 仍使用原有流程和输出。旧版 CLI 不认识此参数时可使用以下单步操作。若旧版不支持 `--resign`，优先查找兼容的完整应用包。不要手动剥离签名、反编译启动器或通过去掉检查重试。
 
 ## 认证规格边界与验证范围
 
@@ -206,12 +207,12 @@ hapsign install --hap app-signed.hap --serial <serial> --json
   `error` 给出脱敏后的阶段错误。
 - `2`：命令行参数组合或输入 HAP 无效。
 
-签名成功结果包含 `command`、`input_hap`、`bundle_name`、`browser_mode`、`paths`、
+不带 `--agent` 的单步签名成功结果包含 `command`、`input_hap`、`bundle_name`、`browser_mode`、`paths`、
 `signed_hap`、`installed`、`requested_capability_mode`、`capability_mode` 和
 `capability_fallback`。请求 Real Profile 时如果 `capability_fallback: true`，HAP 已
 完成调试签名，但实际 Profile 仍是 `normal`；agent 必须明确报告能力未满足，不能把它
-描述为 system_basic 成功。读取 `signed_hap` 后应再次执行
-`inspect --hap <signed_hap> --json`，只有确认 `signed: true` 才报告签名成功。
+描述为 system_basic 成功。`inspect` 的 `signed=true` 只表示存在签名块。需要独立验签时使用 SDK
+`verify-app`。`--agent` 已包含此检查，成功后无需重复执行。
 `inspect` 和 `doctor` 使用各自的只读结果字段。
 
 ## 输出安全约定
