@@ -23,7 +23,9 @@
 ./hapsign install --hap app-signed.hap --serial <serial> --json
 ```
 
-已签名包默认沿用原签名。重签请点“重新签名…”或给 `sign`、`deploy` 加 `--resign`。在“查看权限”里可检查原包与缓存所缺的 ACL。遇到未知权限可选择合适版本 SDK 的 `PermissionDefinitions.json`，CLI 用 `--definitions` 指定。
+已签名包默认沿用原签名。重签请点“重新签名…”或给 `sign`、`deploy` 加 `--resign`，并确认 `resigned=true`。在“查看权限”里可检查原包与缓存所缺的 ACL。
+
+遇到 `unknown_permissions` 时，按编译 SDK 版本和缺失权限全名查找本机或官方 SDK 的 `PermissionDefinitions.json`。用 `inspect --hap app.hap --definitions FILE --json` 确认 `permissions.missing_definitions` 为空，再给原命令指定同一个文件。无需替换内置工具链。缺少定义不能证明签名服务拒绝了权限。
 
 登录使用本机 Edge / Chrome。缺少兼容浏览器时可使用 `auth --browser external` 手动授权。旧 `playwright` 设置仍能读取，但不携带 Playwright，可选 Chromium 使用 `resources/browser/` 布局。
 

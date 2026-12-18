@@ -31,7 +31,7 @@ hapsign deploy --agent --hap input.hap --serial auto --output new.hap
 | `missing_tools` | 查看 `error.problems`，必要时运行 `doctor --json` 定位工具 |
 | `device_required` / `device_selection_required` | 指定授权目标，自动选择失败时从 `error.serials` 核对候选 |
 | `device_mismatch` / `invalid_profile` / `profile_permissions` | 原签名不适用，核对目标、包名和 ACL 差异，未授权时不得自行重签 |
-| `unknown_permissions` | 查看 `error.permissions`，用 `--definitions` 指定相符的 SDK 权限定义 |
+| `unknown_permissions` | 按 `error.compile_sdk_version` 和 `error.permissions` [查找匹配的权限定义](#查找匹配的权限定义) |
 | `ungrantable_permissions` | `error.apl` 下不允许通过 ACL 跨级申请所列权限，先核对应用等级和 SDK 定义 |
 | `profile_request_rejected` | 服务端返回非零 `error.service_code`。对照 `requested_acls` 和 `mentioned_permissions`，服务端提到某权限并不能证明该权限被拒 |
 | `profile_acl_missing` | 下载的 Profile 未覆盖 `missing_acls`，尚未签名。核对 `requested_acls`、实际 `apl` 和 SDK 定义，保留原材料 |
@@ -102,6 +102,24 @@ hapsign inspect --hap app.hap --json
 `ungrantable_permissions`。当 `profile_read` 为 false 时，按目标等级预估，未读取到原包授权。
 `cached_profile` 单独报告缓存 Profile 的权限差异。需要切换 SDK 时，在检查和签名时使用相同的
 `--definitions <PermissionDefinitions.json>`。
+
+#### 查找匹配的权限定义
+
+1. 遇到 `unknown_permissions`，读取 `error.definitions`、`error.compile_sdk_version` 和 `error.permissions`，
+   分别是当前使用的权限表、HAP 声明的编译 SDK 版本和缺少定义的权限名。版本为空时按权限全名查找。
+   此时尚未向服务端申请授权。
+2. 优先检查本机命令行 SDK、DevEco Studio 和便携工具链。SDK 中的文件通常在
+   `default/openharmony/toolchains/lib/PermissionDefinitions.json`，便携包中与 `hap-sign-tool.jar` 同目录。
+   同一 API 等级的不同修订版可能包含不同权限。
+3. 本机没有合适文件时，按权限全名查询华为开发者文档和官方 SDK 发行资料，核对适用版本、
+   `availableLevel` 和 `provisionEnable`。只用公开权限名和版本查询，不上传用户文件或签名信息。
+   能取得匹配的官方权限表时，单独使用该文件即可，无需替换内置 SDK。不要根据网页摘要手写权限表。
+4. 用 `hapsign inspect --hap INPUT.hap --definitions FILE --json` 只读复核。重签时加 `--resign`。
+   原 Profile 已授权的权限可以参与 ACL 分析，因而 `unknown_permissions` 为空时仍可能缺少定义。
+   确认 `permissions.missing_definitions` 为空后，给原命令加上同一个 `--definitions FILE`。
+   如果仍有缺项，说明查到的版本、缺项和证据，保留原包。
+
+#### 核对缓存和能力模式
 
 如果任务需要 Real Profile/system_basic，检查时就传入 `--enable-capability`，并在后续
 `sign`/`deploy` 中保持一致。这样 `migration_warnings` 才能按实际目标模式判断缓存。

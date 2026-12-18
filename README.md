@@ -72,7 +72,7 @@ hapsign deploy --hap app.hap --serial <serial> --json
 `sign` 和 `deploy` 默认沿用原签名。只有显式加 `--resign` 才会重新签名。指定 `--serial` 可为当前连接的设备签名。`sign` 也可以用 `--device-udid`，省略两者时优先使用可复用缓存的设备。重签不要求刷新证书，`--refresh-signing` 会重新申请签名材料，可能替换同名证书。
 
 1. 工具从 `module.json` 读取声明的权限，按 SDK 的权限等级、是否允许通过 ACL 跨级申请和 Profile 实际 APL 判断哪些需要写入 ACL。系统授权和运行时用户授权仍由系统管理。
-2. 权限定义优先用本次选择的文件，其次查找 `OHOS_SDK_HOME` 下的 SDK 和签名器旁的 `PermissionDefinitions.json`。SDK 未收录的声明可参考包内自定义权限和原 Profile 中的授权。其余未知项会列出警告，不会猜测其等级。可在“查看权限”里选择匹配的定义，或给 `inspect`、`sign`、`deploy` 传 `--definitions <文件路径>`。
+2. 权限定义优先用本次选择的文件，其次查找 `OHOS_SDK_HOME` 下的 SDK 和签名器旁的 `PermissionDefinitions.json`。工具会结合包内自定义权限和原 Profile 辅助分析。`--agent` 要求 SDK 或包内定义覆盖所有声明权限。遇到缺项时[查找匹配的权限定义](docs/AGENT_SIGNING.md#查找匹配的权限定义)，在“查看权限”里选择文件，或给 `inspect`、`sign`、`deploy`、`install --agent` 传 `--definitions <文件路径>`。
 3. 有效缓存只缺权限时，保留密钥、证书和原 ACL，单独申请调试 Profile。重签更换目标设备时也会尝试复用同一签名身份。更新成功后保留旧 Profile 和元数据备份。签名服务拒绝申请、返回的 Profile 缺少已确认的必要权限或设备不匹配时，会报告原因并停止本次签名。
 4. 产物发布前比对内嵌 Profile 和已检查的材料。`install` 只安装指定的已签名文件，不更新签名。
 

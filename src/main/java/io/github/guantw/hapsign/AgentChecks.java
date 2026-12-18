@@ -45,10 +45,12 @@ final class AgentChecks {
     }
 
     static void requireDefinitions(HapPermissions permissions) throws Stop {
-        var unknown = permissions.requested().stream().filter(name -> !permissions.definitions().containsKey(name)).toList();
+        var unknown = permissions.missingDefinitions();
         if (!unknown.isEmpty())
-            throw new Stop("unknown_permissions", "当前 SDK 权限定义不完整",
-                    "查找匹配的本机或官方 SDK 权限表，确认覆盖缺项后用 --definitions 指定。", true, "permissions", unknown);
+            throw new Stop("unknown_permissions", "当前 SDK 和包内定义未覆盖全部声明权限",
+                    "按编译 SDK 版本和权限名查找本机或官方 PermissionDefinitions.json。用 inspect --definitions 确认 missing_definitions 为空后再试。",
+                    true, "permissions", unknown, "compile_sdk_version", permissions.compileSdkVersion(),
+                    "definitions", permissions.source() == null ? null : permissions.source().toString());
     }
 
     static HapPermissions.Check checkOriginal(HapPermissions permissions, String bundle, String udid) throws Stop {

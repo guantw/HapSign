@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-record HapPermissions(List<String> requested, Path source, Map<String, Definition> definitions,
+record HapPermissions(List<String> requested, String compileSdkVersion, Path source, Map<String, Definition> definitions,
                       Profile embedded, String warning) {
     private static final List<String> LEVELS = List.of("normal", "system_basic", "system_core");
     record Definition(int level, boolean provision) {}
@@ -36,6 +36,8 @@ record HapPermissions(List<String> requested, Path source, Map<String, Definitio
 
     static HapPermissions read(Path hap, Path source) throws IOException {
         JsonObject root = Hap.module(hap);
+        var app = root.get("app");
+        String compileSdkVersion = app != null && app.isJsonObject() ? Json.string(app.getAsJsonObject(), "compileSdkVersion") : "";
         JsonObject module = root.has("module") ? root.getAsJsonObject("module") : new JsonObject();
         Set<String> requested = new LinkedHashSet<>();
         for (var value : Json.array(module, "requestPermissions")) {
@@ -58,7 +60,7 @@ record HapPermissions(List<String> requested, Path source, Map<String, Definitio
         } catch (IOException | RuntimeException e) {
             warning = "无法读取原签名 Profile，按包内声明和 SDK 定义分析";
         }
-        return new HapPermissions(List.copyOf(requested), source, definitions, embedded, warning);
+        return new HapPermissions(List.copyOf(requested), compileSdkVersion, source, definitions, embedded, warning);
     }
 
     private static void collect(JsonObject owner, Set<String> requested, Map<String, Definition> definitions) {
@@ -104,11 +106,17 @@ record HapPermissions(List<String> requested, Path source, Map<String, Definitio
 
     Check check(Profile profile) { return check(profile.apl(), profile.allowed()); }
 
+    List<String> missingDefinitions() {
+        return requested.stream().filter(name -> !definitions.containsKey(name)).toList();
+    }
+
     JsonObject inspect(boolean capability, Path work) {
         Check analysis = embedded == null ? check(capability ? "system_basic" : "normal", Set.of()) : check(embedded);
         JsonObject report = analysis.report();
         report.add("requested_permissions", Json.GSON.toJsonTree(requested));
+        report.addProperty("compile_sdk_version", compileSdkVersion);
         report.addProperty("definitions", source == null ? null : source.toString());
+        report.add("missing_definitions", Json.GSON.toJsonTree(missingDefinitions()));
         report.addProperty("profile_read", embedded != null);
         if (embedded != null) {
             report.add("allowed_acls", Json.GSON.toJsonTree(embedded.allowed()));
