@@ -80,11 +80,11 @@ hapsign inspect --hap app.hap --enable-capability --json
 
 ## HAPSIGN-BREAKING-002
 
-CLI 登录浏览器默认值由 `system` 改为 `auto`。桌面会话优先使用隔离的临时
+0.2.0-rc.2 默认使用 `system_controlled`。从 0.3.0 起 CLI 默认使用 `auto`。桌面会话优先使用隔离的临时
 Edge/Chrome 上下文；SSH、CI 或无桌面 Linux 会话输出外部浏览器和安全 loopback
 转发指引，不再尝试启动用户看不到的浏览器。
 
-需要旧行为时显式配置：
+需要始终使用受控浏览器时传入 `--browser system_controlled`。使用普通系统浏览器时显式配置：
 
 ```bash
 hapsign sign --hap app.hap --browser system
@@ -95,9 +95,20 @@ hapsign sign --hap app.hap --browser system
 
 ## HAPSIGN-BREAKING-003
 
-旧版 CLI 默认把状态和签名产物放在
-`~/.hapsign/<bundle_name>/`；更早的源码 CLI 则使用进程当前工作目录下的相对
-`signing_files/`。Java 应用包默认使用应用目录：macOS 为 .app 所在目录，Windows/Linux
+0.2.0-rc.2 的 CLI 和 GUI 默认共享用户数据目录。升级前先用旧版 `doctor --json` 记录
+`paths.state_dir` 和 `paths.output_dir`，备份后在新版中使用原来的路径。默认位置如下。
+
+| 平台 | 0.2.0-rc.2 数据目录 |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\HapSign` |
+| macOS | `~/Library/Application Support/HapSign` |
+| Linux | `${XDG_STATE_HOME:-~/.local/state}/hapsign` |
+
+用 `--state-dir` 指向该目录中的 `signing_files`，用 `--output-dir` 指向 `signed_haps`。
+在 GUI 中可通过设置选择原签名材料目录。新版不会自动搜索上述所有目录。
+
+更早的 CLI 曾使用 `~/.hapsign/<bundle_name>/` 或工作目录下的 `signing_files/`。
+0.3.0 的 Java 应用包默认使用应用目录，macOS 为 .app 所在目录，Windows/Linux
 为应用镜像根目录；直接运行 JAR 时默认使用 JAR 所在目录，也可用
 `-Dhapsign.home=<目录>` 指定。默认产物位于该目录的 `signed_haps/`，旧数据不会自动搬迁。
 如果新目录尚无对应状态，而旧 `~/.hapsign` 中仍有 Token 或符合有效期复用条件的材料，

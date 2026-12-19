@@ -1,7 +1,7 @@
 [
   {
     "id": "HAPSIGN-BREAKING-001",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.2.0-rc.2",
     "destructive": true,
     "decision": "accepted",
     "compatibility_strategy": "configuration-and-explicit-migration",
@@ -17,7 +17,7 @@
   },
   {
     "id": "HAPSIGN-BREAKING-002",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.3.0",
     "destructive": false,
     "decision": "accepted",
     "compatibility_strategy": "configuration",
@@ -25,14 +25,14 @@
       "--browser system",
       "HAPSIGN_BROWSER=system"
     ],
-    "summary": "CLI 默认浏览器由 system 改为 auto",
+    "summary": "CLI 默认浏览器由 system_controlled 改为 auto",
     "impact": "桌面授权优先使用隔离浏览器；SSH、CI 或无桌面 Linux 会话改为外部浏览器交接。",
     "remediation": "需要原行为时传入 --browser system，或设置 HAPSIGN_BROWSER=system。",
     "docs": "docs/MIGRATIONS.md#hapsign-breaking-002"
   },
   {
     "id": "HAPSIGN-BREAKING-003",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.3.0",
     "destructive": true,
     "decision": "accepted",
     "compatibility_strategy": "configuration",
@@ -41,13 +41,13 @@
       "HAPSIGN_SIGNING_DIR/HAPSIGN_SIGNED_HAPS_DIR"
     ],
     "summary": "CLI 默认状态和产物改用应用配置目录",
-    "impact": "旧版使用的 ~/.hapsign 及更早版本工作目录中的缓存不会自动搬迁，默认产物位置也会变化；继续签名可能重新生成密钥并替换远端同名调试证书。",
+    "impact": "旧版用户数据目录、~/.hapsign 或工作目录中的缓存不会自动搬迁，默认产物位置也会变化。继续签名可能重新生成密钥并替换远端同名调试证书。",
     "remediation": "使用 --state-dir/--output-dir 恢复原路径，或通过 HAPSIGN_SIGNING_DIR/HAPSIGN_SIGNED_HAPS_DIR 持久配置。",
     "docs": "docs/MIGRATIONS.md#hapsign-breaking-003"
   },
   {
     "id": "HAPSIGN-BREAKING-004",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.2.0-rc.2",
     "destructive": false,
     "decision": "accepted",
     "compatibility_strategy": "migration-only",
@@ -61,7 +61,7 @@
   },
   {
     "id": "HAPSIGN-BREAKING-005",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.2.0-rc.2",
     "destructive": false,
     "decision": "accepted",
     "compatibility_strategy": "migration-only",

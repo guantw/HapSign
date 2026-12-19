@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### 签名与安装
+
+- 桌面版和 CLI 现在共用一个便携包。Windows、Linux 和 Apple Silicon Mac 均提供图形界面及命令行入口。
+- 已签名 HAP 默认保留原签名，支持用“重新签名…”或 `--resign` 生成独立文件。可以只重签，也可以重签后安装。
+- 按 HAP 声明、实际 APL 和 SDK 权限定义分析 ACL。可用 `--definitions` 补充匹配的官方权限表，缓存缺少 ACL 时可保留兼容的密钥和证书更新 Profile。
+- `--agent` 合并预检、操作和 SDK 验签，区分权限定义缺失、服务端拒绝、返回的 ACL 缺失及设备安装失败。便携包附带按需读取的排障指引。
+- 从 0.2.0-rc.2 升级时请先核对[签名材料和输出路径](docs/MIGRATIONS.md#hapsign-breaking-003)。CLI 入口改为 `hapsign` 或 `hapsign.cmd`，用 `doctor --json` 查看版本和功能。
+
 ### Signing material reuse
 
 - 签名材料不再按创建日期失效，改为读取应用签名证书和 Profile 的实际有效期。
@@ -16,6 +26,8 @@
 - 使用 Java HTTP/WebSocket 直接控制隔离的 Edge/Chrome 登录会话，移除 Python、Qt、Playwright 和 PyInstaller 运行链。
 - 保留现有 CLI/JSON、Token 和签名材料缓存格式、精确输出保护及任务取消行为。
 - Maven、jlink 和 jpackage 生成本机应用镜像，应用与签名工具共用一份 Java runtime；公开工具链下载脚本仍为可选构建工具。
+
+## 早期版本与开发记录
 
 ### Breaking changes
 
