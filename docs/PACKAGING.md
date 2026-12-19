@@ -15,7 +15,7 @@ Windows 使用 `mvnw.cmd`。SDK 目录包含 hdc、配套 libusb、lib/hap-sign-
 
 ## 公开工具链
 
-现有锁文件支持 Windows/Linux x64。可选下载脚本使用 Python 3.11+ 标准库，Python 不进入应用包：
+现有锁文件支持 Windows x64、Linux x64 和 macOS ARM64。可选下载脚本使用 Python 3.11+ 标准库，Python 不进入应用包：
 
 ```sh
 python3 scripts/prepare_toolchain.py
@@ -26,7 +26,9 @@ java scripts/Package.java --toolchain <准备好的平台工具链目录> --jdk 
 
 打包器要求 prepared 目录有 PROVENANCE.txt 与 toolchain.lock.json，保留签名器、HDC、NOTICE、libusb 对应源码和来源记录。它忽略 prepared 中的旧 runtime，由本次 --jdk 生成 runtime；必须核对实际 JDK 发行版、版本和架构，不能把 prepared 的 JDK 记录当作本次 runtime 来源。实际 JDK release 与许可保存在应用 licenses/jdk/。
 
-macOS 可用本机 SDK 生成开发包，但公开锁文件目前没有 macOS 条目。各平台分别构建，不跨平台生成 runtime。
+macOS ARM64 使用公开 SDK 的 Darwin ARM64 工具和 Temurin 的 `Contents/Home` 目录。各平台分别构建，不跨平台生成 runtime。手动使用本机 SDK 生成的开发包仍保留开发包来源标记。
+
+`PROVENANCE.txt` 记录打包前的工具链哈希。macOS 的 jpackage 会为嵌入的可执行文件添加临时签名，文件哈希可能随之改变。核验解压后的文件请使用包根目录中的 `SHA256SUMS`。
 
 ## 布局
 

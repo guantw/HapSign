@@ -1,6 +1,6 @@
 # libusb 对应源代码
 
-Windows 便携包中的 `libusb_shared.dll` 来自 OpenHarmony 公共 SDK，其
+Windows、Linux 和 macOS 便携包中的 `libusb_shared` 来自 OpenHarmony 公共 SDK，其
 `NOTICE.txt` 标识为 libusb 1.0.28、LGPL-2.1-or-later。为让接收者无需依赖仍然
 在线的第三方服务即可取得对应源代码，本目录保存 OpenHarmony 官方镜像的完整源码
 快照：

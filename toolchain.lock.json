@@ -145,6 +145,79 @@
           "jdk.charsets"
         ]
       }
+    },
+    "macos": {
+      "architecture": "arm64",
+      "openharmony": {
+        "version": "6.1.0.31",
+        "api_version": "23",
+        "release": "6.1-Release",
+        "archive": {
+          "url": "https://repo.huaweicloud.com/openharmony/os/6.1-Release/L2-SDK-MAC-M1-PUBLIC.tar.gz",
+          "sha256": "7d54a52d1b3835548347d042ef5d8d21ef97e3043c8e5f48005745817c000cc3",
+          "size": 1288319927
+        },
+        "toolchains_member": "toolchains-darwin-arm64-6.1.0.31-Release.zip",
+        "toolchains_sha256": "737637551f10169e07d9d509f12bc5e9296cbdcbe5ae7178a7b2e132cf48c5f2",
+        "files": {
+          "bin/hdc": {
+            "archive_suffix": "hdc",
+            "sha256": "da48f41da1bcd9c0c3d288e17abc7ddd7311143ae5ddd0714122bd5ad78227e2",
+            "executable": true
+          },
+          "bin/libusb_shared.dylib": {
+            "archive_suffix": "libusb_shared.dylib",
+            "sha256": "56972aa695e81e37447270d6fcd7a70b347b7dce6e7377270265e25594bfa97f"
+          },
+          "lib/hap-sign-tool.jar": {
+            "archive_suffix": "lib/hap-sign-tool.jar",
+            "sha256": "91cea67369a8389e0cec60ebac6f2382d157515b9d96b0ef36b60b86ca528e9b"
+          },
+          "NOTICE.txt": {
+            "archive_suffix": "NOTICE.txt",
+            "sha256": "05cabe552d7894ebb72b48fbb904eed11099e324b092db5540159b730c5cac45"
+          },
+          "oh-uni-package.json": {
+            "archive_suffix": "oh-uni-package.json",
+            "sha256": "0bdb26d146442042f26390c1aa4c61a0d0658122d3c4c70c79f75d3f890aec4d"
+          }
+        },
+        "libusb_source": {
+          "repository": "https://gitee.com/openharmony/third_party_libusb",
+          "commit": "b982552012b9faf15db3bd5c714594da91df33b0",
+          "path": "third_party/libusb/openharmony-third_party_libusb-b982552.tar.gz",
+          "sha256": "d6b7e36319a9aab07854e8bc89c458203697e7442ad66dd000c240df2a39a90c"
+        },
+        "source_repositories": {
+          "hap-sign-tool": "https://gitee.com/openharmony/developtools_hapsigner",
+          "hdc": "https://gitee.com/openharmony/developtools_hdc"
+        }
+      },
+      "java": {
+        "distribution": "Eclipse Temurin",
+        "version": "21.0.12+8",
+        "archive": {
+          "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12%2B8/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12_8.tar.gz",
+          "sha256": "021d629349ebc12a409faa517b837ec80ceee8f58a5ac85c788ecad07ca6881c",
+          "size": 200069721
+        },
+        "modules": [
+          "java.base",
+          "java.compiler",
+          "java.desktop",
+          "java.management",
+          "java.naming",
+          "java.rmi",
+          "java.scripting",
+          "java.sql",
+          "jdk.crypto.ec",
+          "jdk.unsupported",
+          "java.logging",
+          "java.net.http",
+          "jdk.httpserver",
+          "jdk.charsets"
+        ]
+      }
     }
   }
 }

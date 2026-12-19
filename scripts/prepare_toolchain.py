@@ -1,6 +1,6 @@
 """从可审计的公开上游准备 HapSign 便携工具链。
 
-下载内容、大小和 SHA-256 固定在 ``toolchain.lock.json``。Windows/Linux 使用：
+下载内容、大小和 SHA-256 固定在 ``toolchain.lock.json``。各平台使用：
 
 * OpenHarmony 6.1 公共 SDK 中的 HDC、libusb 和 hap-sign-tool；
 * Eclipse Temurin 21 JDK，经 jlink 缩成仅供 HapSign 使用的运行时。
@@ -279,7 +279,8 @@ def _extract_jdk_archive(archive_path: Path, destination: Path) -> None:
 
 def _find_jdk_root(extracted: Path) -> Path:
     executable = "jlink.exe" if os.name == "nt" else "jlink"
-    matches = list(extracted.glob(f"*/bin/{executable}"))
+    home = "*/Contents/Home" if sys.platform == "darwin" else "*"
+    matches = list(extracted.glob(f"{home}/bin/{executable}"))
     if len(matches) != 1:
         names = ", ".join(str(item) for item in matches) or "(未找到)"
         raise RuntimeError(f"Temurin 归档中无法唯一定位 {executable}：{names}")
@@ -291,6 +292,7 @@ def _create_java_runtime(
     output: Path,
     *,
     modules: list[str],
+    keep_jdk: Path | None,
 ) -> None:
     with tempfile.TemporaryDirectory(prefix="hapsign-temurin-") as temporary:
         extracted = Path(temporary)
@@ -322,6 +324,9 @@ def _create_java_runtime(
             source = jdk_root / name
             if source.is_file():
                 shutil.copy2(source, license_dir / name)
+        if keep_jdk is not None:
+            # The release image must use the same verified JDK for jlink and jpackage.
+            shutil.move(jdk_root, keep_jdk)
 
 
 def _copy_libusb_source(output: Path, metadata: dict[str, Any]) -> None:
@@ -421,7 +426,7 @@ def _write_provenance(
         f"Java archive SHA-256: {java['archive']['sha256']}",
         "Java runtime: generated with jlink from the locked JDK archive",
         "",
-        "Bundled files:",
+        "Verified inputs before application packaging (see SHA256SUMS for final files):",
     ]
     for name, path in files.items():
         lines.append(
@@ -442,6 +447,7 @@ def prepare(
     sdk_archive_override: Path | None,
     jdk_archive_override: Path | None,
     force: bool,
+    keep_jdk: Path | None = None,
 ) -> Path:
     lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
     if lock.get("schema") != 1:
@@ -521,6 +527,7 @@ def prepare(
             jdk_archive,
             staging,
             modules=java["modules"],
+            keep_jdk=keep_jdk,
         )
         _copy_libusb_source(staging, openharmony["libusb_source"])
         _write_provenance(staging, platform_config=platform_config)
