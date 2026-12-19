@@ -14,7 +14,7 @@
 
 ```sh
 ./mvnw -B verify
-python3 -B scripts/release.py build <输出目录>
+python3 -X utf8 -B scripts/release.py build <输出目录>
 ```
 
 将同一提交的三个压缩包放在同一个空目录后，使用 `python3 -B scripts/release.py assemble <目录>` 生成清单和校验文件。此步骤只处理本地文件。更多工具链选项见[打包说明](PACKAGING.md)。
