@@ -11,7 +11,7 @@
       "backup-and-refresh"
     ],
     "summary": "旧签名缓存不满足新的安全一致性校验时不再自动复用",
-    "impact": "缺少或切换能力模式、包名不匹配或设备 UDID 无效时会重新申请材料；生成同名密钥库时会替换本地 .p12，申请证书时可能删除并替换远端同名调试证书。",
+    "impact": "模式、包名或设备信息不符时不能直接使用缓存的 Profile。请核对原材料目录，更新 Profile 时优先沿用原密钥和证书。",
     "remediation": "让 inspect 与 sign/deploy 使用一致的 --enable-capability；缺少能力模式时可在确认旧 Profile 类型后运行 migrate-cache，否则先备份再允许刷新。",
     "docs": "docs/MIGRATIONS.md#hapsign-breaking-001"
   },
@@ -41,7 +41,7 @@
       "HAPSIGN_SIGNING_DIR/HAPSIGN_SIGNED_HAPS_DIR"
     ],
     "summary": "CLI 默认状态和产物改用应用配置目录",
-    "impact": "旧版用户数据目录、~/.hapsign 或工作目录中的缓存不会自动搬迁，默认产物位置也会变化。继续签名可能重新生成密钥并替换远端同名调试证书。",
+    "impact": "旧版用户数据目录、~/.hapsign 或工作目录中的缓存不会自动搬迁，默认产物位置也会变化。新目录中可能找不到原证书和私钥。",
     "remediation": "使用 --state-dir/--output-dir 恢复原路径，或通过 HAPSIGN_SIGNING_DIR/HAPSIGN_SIGNED_HAPS_DIR 持久配置。",
     "docs": "docs/MIGRATIONS.md#hapsign-breaking-003"
   },
@@ -72,5 +72,20 @@
     "impact": "旧的 hapsign --hap ...、--doctor、--inspect 和 --sign-only 调用不再解析。",
     "remediation": "改用 doctor、inspect、migrate-cache、sign、deploy 或 install 子命令；设备安装命令必须显式传入 --serial。",
     "docs": "docs/MIGRATIONS.md#hapsign-breaking-005"
+  },
+  {
+    "id": "HAPSIGN-BREAKING-006",
+    "introduced_in": "unreleased",
+    "destructive": false,
+    "decision": "accepted",
+    "compatibility_strategy": "migration-only",
+    "compatibility_options": [
+      "--certificate-id",
+      "--create-certificate"
+    ],
+    "summary": "签名优先复用团队证书，新增或切换证书需明确确认",
+    "impact": "需要选择或新增证书时，未提供确认参数的 sign 和 deploy 会暂停并返回证书清单。刷新登录或 Profile 不再自动换证。",
+    "remediation": "展示名额与证书列表，用户确认后仅为本次重试指定证书 ID 或同意新增的团队 ID。",
+    "docs": "docs/MIGRATIONS.md#hapsign-breaking-006"
   }
 ]

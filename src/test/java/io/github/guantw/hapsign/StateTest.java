@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,9 +31,9 @@ class StateTest {
         Fixtures.metadata(options.work(), false, true);
         try (Diagnostics log = new Diagnostics(Fixtures.paths(temporary), false)) {
             SignPipeline pipeline = new SignPipeline(Fixtures.paths(temporary), options, log, new Cancellation(), null, null);
-            assertNotNull(pipeline.cachedMetadata()); assertFalse(pipeline.capability);
+            assertTrue(pipeline.loadCache()); assertFalse(pipeline.capability);
             SignPipeline mismatched = new SignPipeline(Fixtures.paths(temporary), Fixtures.options(temporary, hap, null, false, "B2".repeat(32)), log, new Cancellation(), null, null);
-            assertNull(mismatched.cachedMetadata());
+            assertFalse(mismatched.loadCache());
         }
     }
 
@@ -52,7 +53,9 @@ class StateTest {
         }
         Json.write(options.work().resolve("metadata.json"), metadata);
         try (Diagnostics log = new Diagnostics(Fixtures.paths(temporary), false)) {
-            assertNull(new SignPipeline(Fixtures.paths(temporary), options, log, new Cancellation(), null, null).cachedMetadata());
+            var pipeline = new SignPipeline(Fixtures.paths(temporary), options, log, new Cancellation(), null, null);
+            if (mutation.equals("bundle")) assertThrows(java.io.IOException.class, pipeline::loadCache);
+            else assertFalse(pipeline.loadCache());
         }
     }
 
@@ -60,7 +63,7 @@ class StateTest {
     @CsvSource({"864000,172801,true", "864000,172800,false", "864000,172799,false",
             "172800,86401,true", "172800,86400,true", "172800,86399,false",
             "864000,0,false", "864000,-1,false", "172800,259200,false"})
-    void signingValidityUsesEachMaterialsLifetimeAndOneDayFloor(long lifetime, long remaining, boolean reusable) throws Exception {
+    void onlyProfilesRequireTwentyPercentAndOneDayRemaining(long lifetime, long remaining, boolean reusable) throws Exception {
         Instant now = Instant.parse("2030-01-01T00:00:00Z");
         Instant start = now.plusSeconds(remaining - lifetime), end = now.plusSeconds(remaining);
         Instant healthyStart = now.minusSeconds(10 * 86400), healthyEnd = now.plusSeconds(90 * 86400);
@@ -68,8 +71,66 @@ class StateTest {
             Fixtures.signingMaterials(temporary,
                     material.equals("certificate") ? start : healthyStart, material.equals("certificate") ? end : healthyEnd,
                     material.equals("profile") ? start : healthyStart, material.equals("profile") ? end : healthyEnd);
-            assertEquals(reusable, SigningValidity.reusable(temporary.resolve("debug.cer"), temporary.resolve("debug.p7b"), now), material);
+            boolean expected = material.equals("certificate") ? remaining > 0 && remaining <= lifetime : reusable;
+            assertEquals(expected, SigningValidity.reusable(temporary.resolve("debug.cer"), temporary.resolve("debug.p7b"), now), material);
         }
+    }
+
+    @Test void sameTeamSharesKeysButExistingBundlesKeepTheirCertificate() throws Exception {
+        var team = new HuaweiApi.Team("team", "Team");
+        var remote = HuaweiApi.debugCertificates(Json.object("certList", List.of(
+                Json.object("certType", "1", "id", "1", "certObjectId", "first", "certName", "auto_debug_team.cer"),
+                Json.object("certType", 1, "id", "2", "certObjectId", "other", "certName", "Other"),
+                Json.object("certType", 2, "id", "3", "certObjectId", "release", "certName", "Release"))));
+        Path work = temporary.resolve(Fixtures.BUNDLE);
+        var record = Fixtures.metadata(work, false, false);
+        record.addProperty("team_id", "team");
+        record.addProperty("cert_object_id", "first");
+        Json.write(work.resolve("metadata.json"), record);
+        var other = Fixtures.metadata(temporary.resolve("identities/other"), false, false);
+        other.addProperty("team_id", "another-team");
+        other.addProperty("cert_object_id", "other");
+        Path otherMetadata = temporary.resolve("identities/other/metadata.json");
+        Json.write(otherMetadata, other);
+        Certificates.Prompt ask = new Certificates.CliPrompt("", "");
+        var one = Certificates.inventory(temporary, team.id(), remote, "", null, "123456");
+        assertEquals(2, one.size());
+        assertEquals(work.resolve("debug.p12"), Certificates.choose(team, "new", one, "", false, false, ask).local().key());
+        assertThrows(AgentChecks.Stop.class, () -> Certificates.choose(team, "new", one, "", false, false,
+                new Certificates.CliPrompt("2", "")));
+        var change = assertThrows(AgentChecks.Stop.class, () -> Certificates.choose(team, "old", one, "gone", true, false, ask));
+        assertEquals("certificate_change_required", Json.string(change.error, "type"));
+        other.addProperty("team_id", "team");
+        Json.write(otherMetadata, other);
+        var both = Certificates.inventory(temporary, team.id(), remote, "", null, "123456");
+        var select = assertThrows(AgentChecks.Stop.class, () -> Certificates.choose(team, "new", both, "", false, false, ask));
+        assertEquals("certificate_selection_required", Json.string(select.error, "type"));
+        var selected = Certificates.choose(team, "new", both, "", false, false, new Certificates.CliPrompt("2", ""));
+        assertEquals("other", selected.remote().object());
+        assertEquals(selected, Certificates.choose(team, "new", both, "other", true, true, ask));
+        other.addProperty("p12_path", Json.string(record, "p12_path"));
+        Json.write(otherMetadata, other);
+        assertFalse(Certificates.inventory(temporary, team.id(), remote, "", null, "123456").getLast().available());
+    }
+
+    @Test void creatingRequiresAConfirmedTeamAndAnAvailableSlot() throws Exception {
+        var team = new HuaweiApi.Team("team", "Team");
+        assertThrows(java.io.IOException.class, () -> HuaweiApi.debugCertificates(Json.object("code", 1, "certList", List.of())));
+        var remote = HuaweiApi.debugCertificates(Json.object("certList", List.of(
+                Json.object("certType", 1, "id", "1", "certObjectId", "a", "certName", "Expired", "expireTime", 1600000000000L),
+                Json.object("certType", 1, "id", "2", "certObjectId", "b", "certName", "B"),
+                Json.object("certType", 1, "id", "3", "certObjectId", "c", "certName", "C"))));
+        var full = Certificates.inventory(temporary, team.id(), remote, "", null, "123456");
+        var two = full.subList(0, 2);
+        var stop = assertThrows(AgentChecks.Stop.class, () -> Certificates.choose(team, "new", two, "", false, false,
+                new Certificates.CliPrompt("", "wrong-team")));
+        assertEquals("certificate_creation_required", Json.string(stop.error, "type"));
+        assertEquals(2, stop.error.get("used").getAsInt());
+        assertEquals(Config.CERTIFICATE_PORTAL, Json.string(stop.error, "management_url"));
+        Certificates.Prompt authorized = new Certificates.CliPrompt("", "team");
+        assertNull(Certificates.choose(team, "new", two, "", false, false, authorized));
+        var quota = assertThrows(AgentChecks.Stop.class, () -> Certificates.choose(team, "new", full, "", false, false, authorized));
+        assertEquals("certificate_quota_exhausted", Json.string(quota.error, "type"));
     }
 
     @Test void cacheMigrationBacksUpBeforeWritingAndIsIdempotent() throws Exception {
@@ -83,7 +144,7 @@ class StateTest {
         assertFalse(Migrations.migrate(paths, metadataPath, Fixtures.BUNDLE, false).get("changed").getAsBoolean());
         assertThrows(IllegalArgumentException.class, () -> Migrations.migrate(paths, metadataPath, Fixtures.BUNDLE, true));
         Instant now = Instant.now();
-        Fixtures.signingMaterials(work, now.minusSeconds(8 * 86400), now.plusSeconds(2 * 86400), now.minusSeconds(10 * 86400), now.plusSeconds(90 * 86400));
+        Fixtures.signingMaterials(work, now.minusSeconds(10 * 86400), now.plusSeconds(90 * 86400), now.minusSeconds(8 * 86400), now.plusSeconds(2 * 86400));
         byte[] migratedMetadata = Files.readAllBytes(metadataPath);
         assertThrows(IllegalArgumentException.class, () -> Migrations.migrate(paths, metadataPath, Fixtures.BUNDLE, false));
         assertArrayEquals(migratedMetadata, Files.readAllBytes(metadataPath));

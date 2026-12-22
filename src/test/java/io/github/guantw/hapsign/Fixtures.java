@@ -51,7 +51,7 @@ final class Fixtures {
             Map<String, String> values = new java.util.HashMap<>();
             for (int i = 1; i + 1 < args.length; i += 2) values.put(args[i], args[i + 1]);
             Path output = Path.of(values.get("-outFile"));
-            if (Files.readString(Path.of(values.get("-keystoreFile"))).equals("fail")) {
+            if (Path.of(values.get("-inFile")).getFileName().toString().equals("fail.hap")) {
                 Files.writeString(output, "partial"); System.err.println("fixture signing failure"); System.exit(1);
             }
             Files.write(output, withProfile(Files.readAllBytes(Path.of(values.get("-inFile"))), Files.readAllBytes(Path.of(values.get("-profileFile")))));
@@ -80,7 +80,6 @@ final class Fixtures {
                 "enable_capability", capability, "requested_enable_capability", requested);
         for (String type : new String[]{"p12", "cer", "p7b"}) {
             Path file = work.resolve("debug." + type);
-            if (type.equals("p12")) Files.writeString(file, "fixture");
             result.addProperty(type + "_path", file.toString());
         }
         Json.write(work.resolve("metadata.json"), result); return result;
@@ -101,8 +100,16 @@ final class Fixtures {
         try (var writer = new JcaPEMWriter(Files.newBufferedWriter(work.resolve("debug.cer"), StandardCharsets.UTF_8))) {
             writer.writeObject(ca); writer.writeObject(certificate);
         }
+        var store = java.security.KeyStore.getInstance("PKCS12");
+        char[] password = "123456".toCharArray();
+        store.load(null, password);
+        var converter = new org.bouncycastle.cert.jcajce.JcaX509CertificateConverter();
+        store.setKeyEntry(Config.KEY_ALIAS, key.getPrivate(), password, new java.security.cert.Certificate[]{
+                converter.getCertificate(certificate), converter.getCertificate(ca)});
+        try (var output = Files.newOutputStream(work.resolve("debug.p12"))) { store.store(output, password); }
         var profile = Json.object("validity", Json.object("not-before", profileStart.getEpochSecond(), "not-after", profileEnd.getEpochSecond()),
-                "type", "debug", "bundle-info", Json.object("bundle-name", BUNDLE, "apl", "normal"),
+                "type", "debug", "bundle-info", Json.object("bundle-name", BUNDLE, "apl", "normal",
+                        "development-certificate", java.util.Base64.getEncoder().encodeToString(certificate.getEncoded())),
                 "acls", Json.object("allowed-acls", java.util.List.of("ohos.permission.READ_WRITE_USB_DEV")),
                 "debug-info", Json.object("device-ids", java.util.List.of(UDID)));
         var cms = new CMSSignedDataGenerator();
@@ -114,6 +121,6 @@ final class Fixtures {
     static SignPipeline.Options options(Path home, Path input, Path output, boolean capability, String udid) {
         Path state = home.resolve("state");
         return new SignPipeline.Options(input, BUNDLE, "CN", "4", "", udid, state, state.resolve(BUNDLE), home.resolve("signed"), output,
-                false, true, false, false, capability, false, false, null, "external", 0, 30);
+                false, true, false, false, capability, false, false, null, "external", 0, 30, new Certificates.CliPrompt("", ""));
     }
 }

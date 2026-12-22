@@ -44,9 +44,9 @@ class SignPipelineTest {
     }
 
     @Test void failingSignerKeepsOldOutputAndRemovesPartialStagingFile() throws Exception {
-        Path hap = Fixtures.hap(temporary.resolve("input.hap"), false); var options = Fixtures.options(temporary, hap, null, false, "");
-        var metadata = Fixtures.metadata(options.work(), false, false); Files.writeString(Path.of(Json.string(metadata, "p12_path")), "fail");
-        Files.createDirectories(options.outputDirectory()); Path destination = options.outputDirectory().resolve("input_signed.hap"); Files.writeString(destination, "previous-good-output");
+        Path hap = Fixtures.hap(temporary.resolve("fail.hap"), false); var options = Fixtures.options(temporary, hap, null, false, "");
+        Fixtures.metadata(options.work(), false, false);
+        Files.createDirectories(options.outputDirectory()); Path destination = options.outputDirectory().resolve("fail_signed.hap"); Files.writeString(destination, "previous-good-output");
         AppPaths paths = tools();
         try (Diagnostics log = new Diagnostics(paths, false)) {
             SignPipeline pipeline = new SignPipeline(paths, options, log, new Cancellation(), null, null);

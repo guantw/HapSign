@@ -61,8 +61,11 @@ final class Cli {
                 option(spec, "--output", false, "签名 HAP 精确输出路径", "");
                 option(spec, "--device-type", false, "签名平台注册的设备类型码", "4");
                 flag(spec, "--overwrite-output", "允许覆盖 --output 指定的已有文件");
-                flag(spec, "--refresh-token", "重新认证并刷新签名材料");
-                flag(spec, "--refresh-signing", "重新申请证书和 Profile");
+                flag(spec, "--refresh-token", "重新认证，保留签名材料");
+                flag(spec, "--refresh-signing", "更新 Profile，沿用可用的原证书和密钥");
+                option(spec, "--certificate-id", false, "按提示确认使用已有调试证书的 ID", "");
+                option(spec, "--create-certificate", false, "核对名额并同意新增 1 张调试证书后传入团队 ID", "");
+                spec.usageMessage().footer(Certificates.GUIDE);
             }
             if (List.of("auth", "sign", "deploy").contains(command)) {
                 option(spec, "--country", false, "账号国家码", "CN");
@@ -106,7 +109,8 @@ final class Cli {
             emit(output, json);
             return Json.bool(output, "ok", false) ? 0 : 1;
         } catch (AgentChecks.Stop e) {
-            if (enabled(selected, "--agent")) emit(Json.object("ok", false, "command", command, "error", e.error), true);
+            if (enabled(selected, "--agent") || e.error.has("management_url"))
+                emit(Json.object("ok", false, "command", command, "error", e.error), json);
             else failure(command, e.getMessage(), json, "operation_failed");
             return 1;
         } catch (Cancellation.Cancelled e) {
@@ -127,6 +131,10 @@ final class Cli {
             throw new IllegalArgumentException("install 仅在 --agent 下检查 --definitions");
         if (enabled(args, "--serial") && value(args, "--serial", "").isBlank()) throw new IllegalArgumentException("--serial 不能为空");
         if (enabled(args, "--serial") && enabled(args, "--device-udid")) throw new IllegalArgumentException("--serial 与 --device-udid 不能同时使用");
+        for (String flag : List.of("--certificate-id", "--create-certificate"))
+            if (enabled(args, flag) && value(args, flag, "").isBlank()) throw new IllegalArgumentException(flag + " 不能为空");
+        if (enabled(args, "--certificate-id") && enabled(args, "--create-certificate"))
+            throw new IllegalArgumentException("--certificate-id 与 --create-certificate 不能同时使用");
         if (enabled(args, "--overwrite-output") && !enabled(args, "--output")) throw new IllegalArgumentException("--overwrite-output 必须与 --output 一起使用");
         if (List.of("auth", "sign", "deploy").contains(command)) {
             int port = Integer.parseInt(value(args, "--callback-port", "0")), timeout = Integer.parseInt(value(args, "--auth-timeout", "600"));
@@ -217,7 +225,8 @@ final class Cli {
         String exact = value(args, "--output", "");
         var options = new SignPipeline.Options(hap, bundle, country, value(args, "--device-type", "4"), serial, value(args, "--device-udid", ""),
                 state, work, output, exact.isEmpty() ? null : paths.path(exact), enabled(args, "--overwrite-output"), true, deploy, resign, capability,
-                enabled(args, "--refresh-token"), enabled(args, "--refresh-signing"), definitions, browser, port, timeout);
+                enabled(args, "--refresh-token"), enabled(args, "--refresh-signing"), definitions, browser, port, timeout,
+                new Certificates.CliPrompt(value(args, "--certificate-id", ""), value(args, "--create-certificate", "")));
         SignPipeline pipeline = new SignPipeline(paths, options, log, cancellation, null, events);
         pipeline.run(signed, agent);
         if (agent) {
@@ -225,6 +234,7 @@ final class Cli {
                     "signed_hap", pipeline.signedHap.toString(), "signed", true, "verified", true, "installed", deploy,
                     "input_signed", signed, "resigned", pipeline.resigned, "profile_renewed", pipeline.profileRenewed,
                     "apl", pipeline.checked.apl(), "acl_count", pipeline.checked.required().size());
+            if (pipeline.certificateNotice != null) result.addProperty("certificate_notice", pipeline.certificateNotice);
             if (!serial.isEmpty()) result.addProperty("serial", pipeline.serial);
             if (capability && !passthrough) result.addProperty("capability_fallback", !pipeline.capability);
             if (deploy) pipeline.installedBundle.entrySet().forEach(e -> result.add(e.getKey(), e.getValue()));
@@ -237,6 +247,7 @@ final class Cli {
                 "requested_capability_mode", passthrough ? null : capability ? "system-basic" : "normal",
                 "capability_mode", passthrough ? null : pipeline.capability ? "system-basic" : "normal", "capability_fallback", !passthrough && capability != pipeline.capability,
                 "migration_warnings", warnings, "paths", directories, "signed_hap", pipeline.signedHap.toString(), "installed", deploy);
+        if (pipeline.certificateNotice != null) result.addProperty("certificate_notice", pipeline.certificateNotice);
         if (pipeline.checked != null) result.add("profile_check", pipeline.checked.report());
         if (deploy) {
             try (Installer installer = new Installer(paths, serial, cancellation, log)) {
@@ -255,7 +266,7 @@ final class Cli {
         files.forEach((name, path) -> tools.put(name, Json.object("path", path.toAbsolutePath().toString(), "exists", Files.isRegularFile(path),
                 "executable", Files.isRegularFile(path) && (name.equals("hap_sign_tool") || paths.platform.equals("windows") || Files.isExecutable(path)))));
         return Json.object("ok", signing.isEmpty() && device.isEmpty(), "command", "doctor", "message", "环境诊断完成", "platform", paths.platform,
-                "version", Config.VERSION, "features", List.of("agent", "resign", "acl_check", "profile_renewal"),
+                "version", Config.VERSION, "features", List.of("agent", "resign", "acl_check", "profile_renewal", "certificate_selection"),
                 "architecture", System.getProperty("os.arch"), "java", System.getProperty("java.version"), "toolchain_source", toolchain.source(),
                 "paths", Json.object("application_dir", paths.application.toString(), "current_working_dir", System.getProperty("user.dir"), "config_file", paths.config().toString(),
                         "state_dir", state.toString(), "output_dir", output.toString()), "breaking_changes", Migrations.catalog(),
@@ -264,7 +275,22 @@ final class Cli {
 
     static void emit(JsonObject value, boolean json) {
         if (json) { System.out.println(Json.GSON.toJson(value)); return; }
-        if (value.has("error")) { System.err.println("错误: " + Json.string(value.getAsJsonObject("error"), "message")); return; }
+        if (value.has("error")) {
+            var error = value.getAsJsonObject("error");
+            System.err.println("错误: " + Json.string(error, "message"));
+            if (error.has("management_url")) {
+                if (error.has("used")) System.err.printf("%s · %s · 已使用 %s / %s 个名额%n",
+                        Json.string(error, "team_name"), Json.string(error, "bundle_name"),
+                        Json.string(error, "used", "未知"), Json.string(error, "limit"));
+                for (var item : Json.array(error, "certificates")) {
+                    var cert = item.getAsJsonObject();
+                    System.err.printf("  %s  ID=%s  %s  %s%n", Json.string(cert, "name"), Json.string(cert, "id"),
+                            Json.string(cert, "lifetime"), Json.string(cert, "status"));
+                }
+                System.err.println(Json.string(error, "next_action"));
+            }
+            return;
+        }
         System.out.println(Json.string(value, "message", "操作完成"));
         if (value.has("permissions")) System.out.println(HapPermissions.describe(value.getAsJsonObject("permissions")));
         for (String name : List.of("bundle_name", "serial", "signed_hap", "cache_path", "provision_type"))

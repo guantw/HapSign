@@ -37,7 +37,10 @@ hapsign deploy --agent --hap signed.hap --resign --serial auto --output new.hap
 | `profile_request_rejected` | 服务端返回非零 `error.service_code`。对照 `requested_acls` 和 `mentioned_permissions`，服务端提到某权限并不能证明该权限被拒 |
 | `profile_acl_missing` | 下载的 Profile 未覆盖 `missing_acls`，尚未签名。核对 `requested_acls`、实际 `apl` 和 SDK 定义，保留原材料 |
 | `migration_required` | 读取 `error.migration_warnings`，按下文的迁移流程处理 |
-| `signing_refresh_required` | 检查材料目录、设备和证书。默认保护已有密钥及同名团队证书。全量刷新须先备份并获得授权 |
+| `certificate_selection_required` / `certificate_change_required` | 展示可复用证书。改用其他密钥可能无法覆盖安装，用户确认后追加 `--certificate-id ID` |
+| `certificate_creation_required` | 说明申请将占用一个名额，用户同意本次新增后才可追加 `--create-certificate TEAM_ID` |
+| `certificate_quota_exhausted` | 找回匹配的密钥和原签名材料，或请用户在官网处理闲置证书 |
+| `certificate_query_failed` / `certificate_creation_failed` | 核对账号、团队和网络，查询失败时名额未知。申请结果不明时先检查官网，避免重复申请 |
 | `verification_failed` | SDK 验签或 Profile 比对未通过，未发布、未安装 |
 | `install_failed` | 查看安装错误。若涉及权限，先核对该产物的权限声明、实际 APL 和 ACL。解决后若文件仍适用，只用 `install --agent` 安装 `error.signed_hap` |
 | `install_unconfirmed` | HDC 返回成功，包名未确认。先核对设备状态，避免重复安装 |
@@ -194,9 +197,10 @@ hapsign sign --hap app.hap --device-udid <64位十六进制UDID> \
 ```
 
 `metadata.json` 中的 `.p12/.cer/.p7b` 完整，且包名、能力模式与已知设备 UDID 匹配时，
-HapSign 按证书和 Profile 的实际有效期判断复用，不再要求当天创建。任一材料剩余
-有效期不高于其总有效期的 20%，或距离失效不足 24 小时，就重新申请；恰好剩余
-24 小时且比例高于 20% 时仍可复用。失效、尚未生效或有效期无法读取的材料不复用。
+HapSign 优先沿用原证书，临期仅返回 `certificate_notice`。Profile 剩余时长不高于总时长的 20% 或少于 24 小时时单独更新。`--refresh-token` 重新登录，`--refresh-signing` 更新 Profile。
+
+需要用户选择时展示 `error.team_name`、`bundle_name`、`used/limit` 和 `certificates` 中的名称、ID、有效期、状态及可用性。提供 [HarmonyOS 开发者中心](https://developer.huawei.com/consumer/cn/hdc-console) → 开发者管理 → ID、证书和Profile → 证书。只有本机私钥与证书匹配时才可复用。请用户自行核实和处理闲置证书，废除后关联 Profile 失效。不要保留新增授权参数。
+
 签名前还会核对实际设备和 ACL，缺少授权时单独申请 Profile。已有签名的输入默认复用原包。
 明确要求重签时，在 `sign` 或 `deploy` 加 `--resign`，检查结果的 `resigned` 和 `profile_check`。
 `profile_renewed` 表示保留证书、单独更新了 Profile。必要权限无法确认时，不应据此声称可安装。

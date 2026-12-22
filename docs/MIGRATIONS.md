@@ -18,13 +18,13 @@
 | 003 | 可配置恢复旧状态与产物目录 | 接受应用目录新默认值 |
 | 004 | 仅迁移调用方，不提供混合输出模式 | 保留 stdout 结果与 stderr 日志分离 |
 | 005 | 仅迁移调用方，不提供扁平参数兼容层 | 保留显式子命令接口 |
+| 006 | 复用原证书，按提示确认 | 新增和切换证书需明确授权 |
 
 ## HAPSIGN-BREAKING-001
 
 旧版 `metadata.json` 没有 `enable_capability`。新版还会核对目标能力模式、包名、64 位
 设备 UDID 和材料文件，避免把 `normal` Test Profile 与 `system_basic` Real Profile
-混用或跨目标复用。未通过一致性校验时，下一次签名会重新申请材料；生成同名密钥库时
-会替换本地 `.p12`，申请证书时可能删除并替换账号下同名的远端调试证书。
+混用或跨目标复用。请先核对原目录和能力模式。Profile 不能复用时仍会优先保留原证书和密钥。
 
 先执行只读检查：
 
@@ -45,7 +45,7 @@ hapsign inspect --hap app.hap --enable-capability --json
 - `capability_mode_mismatch`：如果要复用现有模式，让 `inspect` 与 `sign/deploy` 一致地
   传入或省略 `--enable-capability`；如果确实要切换模式，使用下面第 1 种刷新方式。
 - `missing_capability_mode`：仅当 `migratable: true` 时可选择下面第 2 或第 3 种迁移。
-- 包名或 UDID 也不一致时不可迁移，只能选择第 1 种刷新方式。
+- 包名不一致时请指定正确的材料目录。UDID 无效时请核对设备并按第 1 种方式刷新 Profile。
 
 新版元数据分别保存“调用方请求模式”和“服务端实际生成模式”。请求 Real Profile 但
 应用条件不足而回退到 Test Profile 时，相同请求会复用该回退结果，不会每天重复刷新；
@@ -72,8 +72,8 @@ hapsign inspect --hap app.hap --enable-capability --json
 
 迁移命令不登录、不联网、不申请或删除证书，只原子补充能力模式并把已存在的材料路径
 规范为绝对路径；首次修改前会在同目录保留
-`metadata.json.pre-capability-migration.bak`。创建日期不限制迁移；证书和 Profile 均须
-剩余有效期高于各自总有效期的 20%，且距离失效至少 24 小时。如果有效期无法读取、
+`metadata.json.pre-capability-migration.bak`。创建日期不限制迁移。证书须在有效期内，Profile
+剩余时长须高于总时长的 20%，且距离失效至少 24 小时。如果有效期无法读取、
 尚未生效、达到刷新阈值、材料缺失、已声明
 不同模式、包名不匹配或 UDID 无效，命令会失败而不会覆盖。无法确认旧 Profile 类型时
 不要猜，使用第一种刷新方式。
@@ -113,8 +113,7 @@ hapsign sign --hap app.hap --browser system
 `-Dhapsign.home=<目录>` 指定。默认产物位于该目录的 `signed_haps/`，旧数据不会自动搬迁。
 如果新目录尚无对应状态，而旧 `~/.hapsign` 中仍有 Token 或符合有效期复用条件的材料，
 `inspect` 会返回本编号。仅发现 Token 时这是非破坏性迁移提示；发现可复用签名材料时
-才会标记 `destructive: true` 和 `requires_user_decision: true`。忽略后者继续签名可能
-重新生成本地密钥，并删除、替换账号下的同名远端调试证书。
+才会标记 `destructive: true` 和 `requires_user_decision: true`。忽略原目录可能遗漏可复用的密钥和证书。
 
 配置优先级为“命令行参数 > 专用环境变量 > 现有应用配置/应用目录默认值”：
 
@@ -168,3 +167,9 @@ CLI 改为显式子命令接口。旧调用不会被静默猜测或兼容转发�
 缓存迁移使用 `migrate-cache`，已签名 HAP 的安装使用 `install`。`deploy` 和 `install`
 必须显式传入非空 `--serial`；`sign` 可以传 `--serial`、可信的 `--device-udid`，或在
 不连接设备时复用包含有效 UDID 的兼容缓存材料。
+
+## HAPSIGN-BREAKING-006
+
+`sign` 和 `deploy` 会先检查原签名身份，再查找同一状态目录下可复用的团队证书。`--refresh-signing` 只要求更新 Profile，`--refresh-token` 只要求重新登录。有效证书临期不换证。
+
+自动化调用请检查 `doctor --json` 的 `features` 是否包含 `certificate_selection`。遇到证书决策时，展示 `error.certificates`、名额和官网入口，等待用户选择或授权后再传入 `--certificate-id ID` 或 `--create-certificate TEAM_ID`。详见[调试证书](../README.md#调试证书)。旧版材料继续原地使用，备份时请包含共享密钥和证书。

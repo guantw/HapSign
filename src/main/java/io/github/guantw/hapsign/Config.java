@@ -11,7 +11,7 @@ final class Config {
     static final String API_USER_TEAM = "/api/ups/user-permission-service/v1/user-team-list";
     static final String API_CERT_LIST = "/api/cps/harmony-cert-manage/v1/cert/list";
     static final String API_CERT_ADD = "/api/cps/harmony-cert-manage/v1/cert/add";
-    static final String API_CERT_DELETE = "/api/cps/harmony-cert-manage/v1/cert/delete";
+    static final String CERTIFICATE_PORTAL = "https://developer.huawei.com/consumer/cn/hdc-console";
     static final String API_DEVICE_LIST = "/api/cps/device-manage/v1/device/list";
     static final String API_DEVICE_ADD = "/api/cps/device-manage/v1/device/add";
     static final String API_PROVISION_LIST = "/api/cps/provision-manage/v1/provision/list";

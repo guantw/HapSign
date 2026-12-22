@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,10 +73,17 @@ final class HuaweiApi {
         if (!code(response).equals("0")) throw new IOException(operation + " 失败: " + Json.GSON.toJson(response));
     }
 
-    String team() throws Exception {
+    record Team(String id, String name) {}
+
+    Team team(String bound) throws Exception {
         JsonArray teams = Json.array(request("GET", Config.API_USER_TEAM, "", null, false), "teams");
-        if (teams.isEmpty()) throw new IOException("未找到任何团队");
-        return Json.string(teams.get(0).getAsJsonObject(), "id");
+        for (var item : teams) {
+            var team = item.getAsJsonObject();
+            String id = Json.string(team, "id");
+            if (!id.isBlank() && (bound.isBlank() || bound.equals(id)))
+                return new Team(id, Json.string(team, "teamName", Json.string(team, "name", id)));
+        }
+        throw new IOException(bound.isBlank() ? "未找到任何团队" : "当前账号不属于原签名团队，请核对登录账号");
     }
 
     JsonObject app(String team, String bundle) throws Exception {
@@ -82,11 +91,31 @@ final class HuaweiApi {
         return apps.isEmpty() ? null : apps.get(0).getAsJsonObject();
     }
 
-    JsonObject findCertificate(String team, String field, String value) throws Exception {
-        for (var cert : Json.array(request("GET", Config.API_CERT_LIST, team, null, false), "certList")) {
-            if (value.equals(Json.string(cert.getAsJsonObject(), field))) return cert.getAsJsonObject();
+    record DebugCertificate(String id, String object, String name, Instant expires) {}
+
+    List<DebugCertificate> certificates(String team) throws Exception {
+        return debugCertificates(request("GET", Config.API_CERT_LIST, team, null, false));
+    }
+
+    static List<DebugCertificate> debugCertificates(JsonObject response) throws IOException {
+        if ((!code(response).isBlank() && !code(response).equals("0")) || !response.has("certList")
+                || !response.get("certList").isJsonArray())
+            throw new IOException("证书列表查询失败，无法确认剩余名额");
+        var result = new ArrayList<DebugCertificate>();
+        for (var value : response.getAsJsonArray("certList")) {
+            var cert = value.getAsJsonObject();
+            String type = Json.string(cert, "certType");
+            if (List.of("2", "3", "4").contains(type)) continue;
+            if (!type.equals("1")) throw new IOException("无法识别列表中的证书类型，无法确认剩余名额");
+            String id = Json.string(cert, "id"), object = Json.string(cert, "certObjectId"), name = Json.string(cert, "certName");
+            if (id.isBlank() || object.isBlank() || name.isBlank()) throw new IOException("调试证书信息不完整");
+            String expiry = Json.string(cert, "expireTime");
+            Instant expires = null;
+            if (expiry.matches("[0-9]{10}")) expires = Instant.ofEpochSecond(Long.parseLong(expiry));
+            if (expiry.matches("[0-9]{13}")) expires = Instant.ofEpochMilli(Long.parseLong(expiry));
+            result.add(new DebugCertificate(id, object, name, expires));
         }
-        return null;
+        return result;
     }
 
     void download(String source, String team, Path destination) throws Exception {

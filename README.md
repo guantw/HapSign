@@ -69,7 +69,7 @@ hapsign deploy --hap app.hap --serial <serial> --json
 
 ### 已签名的 HAP 怎么处理
 
-`sign` 和 `deploy` 默认沿用原签名。只有显式加 `--resign` 才会重新签名。指定 `--serial` 可为当前连接的设备签名。`sign` 也可以用 `--device-udid`，省略两者时优先使用可复用缓存的设备。重签不要求刷新证书，`--refresh-signing` 会重新申请签名材料，可能替换同名证书。
+`sign` 和 `deploy` 默认沿用原签名。只有显式加 `--resign` 才会重新签名。指定 `--serial` 可为当前连接的设备签名。`sign` 也可以用 `--device-udid`，省略两者时优先使用可复用缓存的设备。重签不要求更换证书。
 
 1. 工具从 `module.json` 读取声明的权限，按 SDK 的权限等级、是否允许通过 ACL 跨级申请和 Profile 实际 APL 判断哪些需要写入 ACL。系统授权和运行时用户授权仍由系统管理。
 2. 权限定义优先用本次选择的文件，其次查找 `OHOS_SDK_HOME` 下的 SDK 和签名器旁的 `PermissionDefinitions.json`。工具会结合包内自定义权限和原 Profile 辅助分析。`--agent` 要求 SDK 或包内定义覆盖所有声明权限。遇到缺项时[查找匹配的权限定义](docs/AGENT_SIGNING.md#查找匹配的权限定义)，在“查看权限”里选择文件，或给 `inspect`、`sign`、`deploy`、`install --agent` 传 `--definitions <文件路径>`。
@@ -81,10 +81,20 @@ hapsign deploy --hap app.hap --serial <serial> --json
 - `--output` 指定精确输出，优先于 `--output-dir`；覆盖已有精确输出须传入 `--overwrite-output`，不能覆盖输入 HAP。
 - 签名先写临时文件，成功后发布；失败保留旧产物。默认目录仅清理清单记录的旧 HAP，保留其他文件。
 - 签名材料按包名、请求能力模式、有效 UDID 和材料文件复用，不受创建日期或跨日影响。显式 serial 会先读取设备 UDID。
-- 分别读取应用签名证书和 Profile 的实际起止时间；任一材料剩余有效期不高于总有效期的 20%，或距离失效不足 24 小时，就重新申请。恰好剩余 24 小时且比例高于 20% 时仍可复用；失效、尚未生效或有效期无法读取的材料不复用。
+- 调试证书在有效期内持续使用，临期仅提示。Profile 剩余有效期不高于总时长的 20% 或不足 24 小时，或不覆盖目标设备和 ACL 时，单独更新 Profile。
 - `--enable-capability` 尝试 Real Profile；未找到对应 AGC HarmonyOS 应用时回退普通 Test Profile，分别报告请求和实际模式。
-- Token 持续复用，服务端拒绝后尝试刷新；`--refresh-token` 重新登录并刷新材料，`--refresh-signing` 仅刷新材料。
+- Token 持续复用，服务端拒绝后尝试刷新。`--refresh-token` 仅重新登录，`--refresh-signing` 更新 Profile，两者都不授权新增或切换证书。
 - 原有配置、Token、metadata 和产物清单格式继续使用。数据不自动搬迁，可用 `--state-dir`、`--work-dir` 指向原目录。
+
+### 调试证书
+
+同一包名优先沿用上次签名的证书和密钥。新应用在同一 `--state-dir` 内查找同团队的证书和匹配私钥，唯一可用时直接复用，每个应用单独申请 Profile。新密钥和证书放在 `identities/`，旧材料保留在原目录。备份或移动前请核对各应用的 `metadata.json` 引用，避免移除其他应用正在使用的密钥。
+
+需要选择、改用或新增证书时，GUI 和 CLI 展示团队、已有证书和名额。CLI 会停止并返回操作提示，`--json` 和 `--agent` 可读取 `error.certificates`、`used`、`limit` 和 `management_url`。
+
+- 确认证书后，在原命令追加 `--certificate-id ID`。更换密钥可能导致无法覆盖安装旧版本。
+- 仅在同意占用一个名额后，追加 `--create-certificate TEAM_ID`，团队 ID 取自本次提示。不要把它写入默认参数。
+- 名额已满时可找回原签名材料，或登录 [HarmonyOS 开发者中心](https://developer.huawei.com/consumer/cn/hdc-console)，依次选择「开发者管理」→「ID、证书和Profile」→「证书」。确认哪些证书已停用后自行处理，再重试原命令。废除会导致关联 Profile 失效。HapSign 不会删除证书。查询失败时请先核对账号、团队和网络。
 
 ### 浏览器授权
 

@@ -31,21 +31,39 @@ final class SigningValidity {
         return reusable(certificate, profile, Instant.now());
     }
 
-    static boolean reusable(Path certificate, Path profile, Instant now) {
-        try (var input = Files.newInputStream(certificate)) {
-            boolean foundSigningCertificate = false;
+    static X509Certificate leaf(Path file) throws IOException, CertificateException {
+        try (var input = Files.newInputStream(file)) {
+            // The CA chain may precede the signing certificate.
             for (var item : CertificateFactory.getInstance("X.509").generateCertificates(input)) {
-                X509Certificate value = (X509Certificate) item;
-                // Certificate bundles can put the root CA before the application certificate.
-                if (value.getBasicConstraints() >= 0) continue;
-                foundSigningCertificate = true;
-                if (!reusablePeriod(value.getNotBefore().toInstant(), value.getNotAfter().toInstant(), now)) return false;
+                var cert = (X509Certificate) item;
+                if (cert.getBasicConstraints() < 0) return cert;
             }
-            if (!foundSigningCertificate) return false;
+        }
+        throw new CertificateException("未找到应用签名证书");
+    }
+
+    static boolean valid(X509Certificate cert, Instant now) {
+        return !now.isBefore(cert.getNotBefore().toInstant()) && now.isBefore(cert.getNotAfter().toInstant());
+    }
+
+    static boolean expiring(X509Certificate cert, Instant now) {
+        return !reusablePeriod(cert.getNotBefore().toInstant(), cert.getNotAfter().toInstant(), now);
+    }
+
+    static boolean reusable(Path certificate, Path profile, Instant now) {
+        try {
+            return valid(leaf(certificate), now) && reusableProfile(profile, now);
+        } catch (IOException | CertificateException e) {
+            return false;
+        }
+    }
+
+    static boolean reusableProfile(Path profile, Instant now) {
+        try {
             var validity = profile(Files.readAllBytes(profile)).getAsJsonObject("validity");
             return reusablePeriod(Instant.ofEpochSecond(validity.get("not-before").getAsLong()),
                     Instant.ofEpochSecond(validity.get("not-after").getAsLong()), now);
-        } catch (IOException | CertificateException | RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             return false;
         }
     }

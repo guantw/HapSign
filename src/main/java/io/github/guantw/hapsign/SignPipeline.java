@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -22,7 +23,7 @@ final class SignPipeline {
     record Options(Path hap, String bundle, String country, String deviceType, String serial, String deviceUdid,
                    Path state, Path work, Path outputDirectory, Path output, boolean overwrite, boolean keep,
                    boolean install, boolean resign, boolean capability, boolean refreshToken, boolean refreshSigning, Path definitions,
-                   String browser, int callbackPort, int authTimeout) {}
+                   String browser, int callbackPort, int authTimeout, Certificates.Prompt certificatePrompt) {}
 
     final Options options;
     final AppPaths paths;
@@ -34,14 +35,19 @@ final class SignPipeline {
     private Installer installer;
     private Authentication authentication;
     private HuaweiApi api;
-    private String udid, team = "", certificateId = "", certificateObject = "", deviceId = "", csr = "";
-    private JsonObject app;
-    private Path p12, cer, p7b, temporaryDirectory;
+    private String udid, team = "", certificateId, certificateObject = "", deviceId;
+    private HuaweiApi.Team owner;
+    private List<HuaweiApi.DebugCertificate> remote;
+    private Certificates.Identity identity;
+    private JsonObject app, saved, pendingMetadata;
+    private Path p7b, temporaryDirectory;
+    String certificateNotice;
     Path signedHap;
     String serial;
     JsonObject installedBundle;
     boolean capability;
     private HapPermissions permissions;
+    private HapPermissions.Profile previous;
     private Set<String> requestedAcls;
     HapPermissions.Check checked;
     boolean resigned, profileRenewed;
@@ -88,36 +94,17 @@ final class SignPipeline {
                 signedHap = options.hap();
                 if (options.output() != null) publishExisting();
             } else {
-                boolean refresh = options.refreshToken() || options.refreshSigning();
-                JsonObject cached = refresh ? null : cachedMetadata();
-                boolean preserveIdentity = agent && !refresh;
-                if (preserveIdentity && cached == null && (Files.exists(options.work().resolve("metadata.json"))
-                        || Files.exists(options.work().resolve("auto_debug_" + options.bundle() + ".p12"))))
-                    throw new AgentChecks.Stop("signing_refresh_required", "已有签名材料无法直接复用，替换前请核对设备、有效期及材料目录",
-                            "优先找回可复用的材料。替换密钥或证书前需备份并取得授权。", false,
-                            "work_dir", options.work().toString());
-                HapPermissions.Profile previous = null;
-                if (cached != null) {
-                    p12 = Path.of(Json.string(cached, "p12_path")); cer = Path.of(Json.string(cached, "cer_path")); p7b = Path.of(Json.string(cached, "p7b_path"));
-                    previous = HapPermissions.Profile.parse(Files.readAllBytes(p7b));
-                    if (!previous.bundle().equals(options.bundle()) || !previous.type().equals("debug"))
-                        throw new IOException("缓存的 Profile 与调试应用不匹配，请核对签名材料目录");
-                }
+                Path metadata = options.work().resolve("metadata.json");
+                boolean reusableCache = loadCache();
                 var plan = previous == null ? permissions.check(capability ? "system_basic" : "normal", Set.of()) : permissions.check(previous);
                 if (!plan.unknown().isEmpty())
                     log.warning("以下权限尚未核实，请选择匹配的 SDK 权限定义（--definitions）：" + String.join("、", plan.unknown()));
                 plan.requireGrantable();
-                if (previous != null && previous.covers(udid) && plan.missing().isEmpty()) {
-                    checked = plan;
-                    log.info("复用签名材料，Profile 已覆盖目标设备和已识别的 ACL");
-                } else {
+                boolean reuse = reusableCache && plan.missing().isEmpty();
+                if (!reuse) {
                     if (previous != null) {
                         if (!plan.missing().isEmpty()) log.info("缓存 Profile 缺少 ACL：" + String.join("、", plan.missing()));
                         if (!previous.covers(udid)) log.info("缓存 Profile 不含目标设备");
-                        team = Json.string(cached, "team_id");
-                        certificateObject = Json.string(cached, "cert_object_id");
-                        if (team.isBlank() || certificateObject.isBlank())
-                            throw new IOException("缓存缺少团队或证书信息，无法单独更新 Profile。请核对签名材料目录");
                     }
                     if (agent && udid.isEmpty())
                         throw new AgentChecks.Stop("device_required", "无可复用的设备",
@@ -125,11 +112,27 @@ final class SignPipeline {
                     if (udid.isEmpty()) step(7, "检测设备连接", () -> udid = installer().udid());
                     if (paths.platform.equals("windows")) Files.createDirectories(options.work());
                     else Files.createDirectories(options.work(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+                }
+                if (!reuse || options.refreshToken()) {
                     authentication = new Authentication(paths, options.state(), cancellation, log, events);
                     login(options.refreshToken());
-                    prepareProfile(cached, previous, plan, preserveIdentity);
+                }
+                if (reuse) {
+                    checked = plan;
+                    log.info("复用签名材料，Profile 已覆盖目标设备和已识别的 ACL");
+                } else prepareProfile(plan);
+                Instant now = Instant.now();
+                if (SigningValidity.expiring(identity.leaf(), now)) {
+                    long days = Duration.between(now, identity.leaf().getNotAfter().toInstant()).toDays();
+                    certificateNotice = "沿用原调试证书，剩余有效期" + (days == 0 ? "不足 1 天" : " " + days + " 天");
+                    log.warning(certificateNotice);
                 }
                 step(86, resigned ? "重新签名 HAP" : "签名 HAP", () -> sign(agent));
+                if (pendingMetadata != null) {
+                    if (saved != null) Files.copy(metadata, p7b.resolveSibling(p7b.getFileName() + ".previous.json"));
+                    Json.write(metadata, pendingMetadata);
+                    pendingMetadata = null;
+                }
             }
             if (options.install()) {
                 boolean accepted = false;
@@ -150,6 +153,7 @@ final class SignPipeline {
         } finally {
             if (installer != null) installer.close();
             if (authentication != null) authentication.close();
+            if (pendingMetadata != null) Files.deleteIfExists(p7b);
             if (temporaryDirectory != null) {
                 try (var files = Files.walk(temporaryDirectory)) {
                     for (Path path : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
@@ -184,69 +188,122 @@ final class SignPipeline {
         update(30, "账号认证完成");
     }
 
-    JsonObject cachedMetadata() {
+    boolean loadCache() throws Exception {
         Path metadata = options.work().resolve("metadata.json");
-        if (!Files.isRegularFile(metadata)) return null;
+        saved = Migrations.readMetadata(metadata);
+        if (saved == null && !Files.exists(metadata)) return false;
+        if (saved == null || !options.bundle().equals(Json.string(saved, "bundle_name")))
+            throw new IOException("无法确认原签名材料所属应用，请核对签名材料目录");
+        team = Json.string(saved, "team_id");
+        certificateObject = Json.string(saved, "cert_object_id");
+        identity = Certificates.Identity.read(saved, password);
+        String oldUdid = Json.string(saved, "udid").strip();
+        if (!Diagnostics.validUdid(oldUdid)) return false;
+        if (udid.isEmpty()) udid = oldUdid;
+        previous = cachedProfile(saved);
+        Instant now = Instant.now();
+        return !options.refreshSigning() && previous != null && previous.covers(udid)
+                && SigningValidity.reusableProfile(p7b, now) && identity != null
+                && SigningValidity.valid(identity.leaf(), now) && identity.matches(previous);
+    }
+
+    private HapPermissions.Profile cachedProfile(JsonObject value) throws IOException {
+        HapPermissions.Profile profile;
         try {
-            JsonObject value = Json.read(metadata);
-            if (!options.bundle().equals(Json.string(value, "bundle_name"))) return null;
             if (!value.has("enable_capability") || !value.get("enable_capability").isJsonPrimitive() || !value.getAsJsonPrimitive("enable_capability").isBoolean()) return null;
             boolean effective = value.get("enable_capability").getAsBoolean();
             var requested = value.has("requested_enable_capability") ? value.get("requested_enable_capability") : value.get("enable_capability");
             if (!requested.isJsonPrimitive() || !requested.getAsJsonPrimitive().isBoolean()) return null;
             boolean requestedMode = requested.getAsBoolean();
             if (effective && !requestedMode || requestedMode != options.capability()) return null;
-            String cachedUdid = Json.string(value, "udid").strip();
-            if (!Diagnostics.validUdid(cachedUdid) || !resigned && !udid.isEmpty() && !udid.equalsIgnoreCase(cachedUdid)) return null;
-            for (String name : List.of("p12_path", "cer_path", "p7b_path"))
-                if (Json.string(value, name).isEmpty() || !Files.isRegularFile(Path.of(Json.string(value, name)))) return null;
-            if (!SigningValidity.reusable(Path.of(Json.string(value, "cer_path")), Path.of(Json.string(value, "p7b_path")))) return null;
-            if (udid.isEmpty()) udid = cachedUdid;
+            if (options.refreshSigning() && requestedMode != effective) return null;
+            p7b = Path.of(Json.string(value, "p7b_path"));
+            if (!Files.isRegularFile(p7b)) return null;
+            profile = HapPermissions.Profile.parse(Files.readAllBytes(p7b));
             capability = effective;
-            return value;
         } catch (IOException | RuntimeException e) { return null; }
+        if (!profile.bundle().equals(options.bundle()) || !profile.type().equals("debug"))
+            throw new IOException("缓存的 Profile 与调试应用不匹配，请核对签名材料目录");
+        return profile;
     }
 
-    private void generateKeys() throws Exception {
+    private void createCertificate() throws Exception {
         var toolchain = paths.toolchain();
-        String stem = "auto_debug_" + options.bundle();
-        p12 = options.work().resolve(stem + ".p12"); Path request = options.work().resolve(stem + ".csr");
-        Files.deleteIfExists(p12);
-        Processes.run(List.of(toolchain.keytool().toString(), "-genkeypair", "-alias", Config.KEY_ALIAS, "-keyalg", Config.KEY_ALG,
-                "-keysize", Config.KEY_SIZE, "-validity", Integer.toString(Config.KEY_VALIDITY_DAYS), "-keystore", p12.toString(),
-                "-storepass", password, "-dname", Config.KEY_DNAME), Duration.ofSeconds(60), cancellation).requireSuccess("生成密钥");
-        Processes.run(List.of(toolchain.keytool().toString(), "-certreq", "-alias", Config.KEY_ALIAS, "-keystore", p12.toString(),
-                "-storepass", password, "-file", request.toString(), "-sigalg", Config.SIGN_ALG), Duration.ofSeconds(60), cancellation).requireSuccess("生成 CSR");
-        csr = Files.readString(request);
-    }
-
-    private void certificate(boolean preserveIdentity) throws Exception {
-        if (team.isEmpty()) team = api.team();
+        Path root = Files.createDirectories(options.state().resolve("identities"));
+        Path directory = Files.createTempDirectory(root, "debug-");
+        Path key = identity == null ? directory.resolve("debug.p12") : identity.key();
+        Path request = directory.resolve("debug.csr");
+        Path certificate = directory.resolve("debug.cer");
+        String name = "hapsign_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12) + ".cer";
+        step(42, "准备签名密钥和 CSR", () -> {
+            if (identity == null)
+                Processes.run(List.of(toolchain.keytool().toString(), "-genkeypair", "-alias", Config.KEY_ALIAS, "-keyalg", Config.KEY_ALG,
+                        "-keysize", Config.KEY_SIZE, "-validity", Integer.toString(Config.KEY_VALIDITY_DAYS), "-keystore", key.toString(),
+                        "-storepass", password, "-dname", Config.KEY_DNAME), Duration.ofSeconds(60), cancellation).requireSuccess("生成密钥");
+            Processes.run(List.of(toolchain.keytool().toString(), "-certreq", "-alias", Config.KEY_ALIAS, "-keystore", key.toString(),
+                    "-storepass", password, "-file", request.toString(), "-sigalg", Config.SIGN_ALG), Duration.ofSeconds(60), cancellation).requireSuccess("生成 CSR");
+        });
+        JsonObject payload = Json.object("csr", Files.readString(request), "certName", name, "certType", "1");
+        if (capability) payload.addProperty("reqSource", "IDE");
         try { api.request("POST", Config.API_AGREEMENT, "", Json.object(), true); }
         catch (Cancellation.Cancelled e) { throw e; }
         catch (Exception e) { log.debug("协议确认未返回成功，继续申请证书"); }
-        String name = "auto_debug_" + team + ".cer";
-        if (!preserveIdentity) {
-            try {
-                JsonObject old = api.findCertificate(team, "certName", name);
-                if (old != null && !Json.string(old, "id").isEmpty())
-                    api.request("DELETE", Config.API_CERT_DELETE, team, Json.object("certIds", List.of(Json.string(old, "id"))), false);
-            } catch (Cancellation.Cancelled e) { throw e; }
-            catch (Exception e) { log.debug("旧证书清理未完成，继续申请"); }
+        try {
+            step(48, "申请调试证书 " + name, () -> {
+                String code = HuaweiApi.code(api.request("POST", Config.API_CERT_ADD, team, payload, true));
+                if (!code.equals("0")) {
+                    boolean full = code.equals(String.valueOf(Config.ERR_CERT_EXCEED_LIMIT));
+                    throw new AgentChecks.Stop(full ? "certificate_quota_exhausted" : "certificate_creation_failed",
+                            full ? "服务端提示调试证书名额已满" : "申请调试证书失败，请核对官网记录（" + code + "）",
+                            Certificates.GUIDE, false, "team_id", team, "management_url", Config.CERTIFICATE_PORTAL,
+                            "management_path", Certificates.ROUTE);
+                }
+            });
+            // Retrying a download after authentication must never repeat the application.
+            step(52, "下载调试证书", () -> {
+                var created = api.certificates(team).stream().filter(c -> c.name().equals(name)).findFirst()
+                        .orElseThrow(() -> new IOException("列表尚未返回已申请的证书 " + name));
+                certificateId = created.id();
+                certificateObject = created.object();
+                api.download(certificateObject, team, certificate);
+                identity = Certificates.Identity.load(key, certificate, password);
+                if (!SigningValidity.valid(identity.leaf(), Instant.now())) throw new IOException("下载的调试证书不在有效期内");
+                Json.write(directory.resolve("metadata.json"), identityMetadata());
+            });
+        } catch (Cancellation.Cancelled | AgentChecks.Stop e) { throw e; }
+        catch (Exception e) {
+            log.warning("申请或下载调试证书未完成：" + e.getMessage());
+            throw new AgentChecks.Stop("certificate_creation_failed", "请先在官网核对 " + name + " 的申请记录，避免重复申请。已保留本机密钥。",
+                    Certificates.GUIDE, false, "team_id", team, "certificate_name", name,
+                    "management_url", Config.CERTIFICATE_PORTAL, "management_path", Certificates.ROUTE);
         }
-        JsonObject payload = Json.object("csr", csr, "certName", name, "certType", "1");
-        if (capability) payload.addProperty("reqSource", "IDE");
-        HuaweiApi.successful(api.request("POST", Config.API_CERT_ADD, team, payload, true), "申请证书");
-        JsonObject created = api.findCertificate(team, "certName", name);
-        if (created == null) throw new IOException("申请后未找到调试证书");
-        certificateId = Json.string(created, "id"); certificateObject = Json.string(created, "certObjectId");
-        cer = options.work().resolve("auto_debug_" + options.bundle() + ".cer");
-        api.download(certificateObject, team, cer);
+        log.info("已申请调试证书 " + name + "，原有证书均已保留");
     }
 
-    private void prepareProfile(JsonObject cached, HapPermissions.Profile previous, HapPermissions.Check plan, boolean preserveIdentity) throws Exception {
+    private JsonObject identityMetadata() {
+        return Json.object("team_id", team, "cert_object_id", certificateObject, "key_alias", Config.KEY_ALIAS,
+                "p12_path", identity.key().toString(), "cer_path", identity.certificate().toString());
+    }
+
+    private void prepareProfile(HapPermissions.Check plan) throws Exception {
+        while (true) {
+            try {
+                step(34, "查询团队调试证书", () -> {
+                    owner = api.team(team);
+                    team = owner.id();
+                    remote = api.certificates(team);
+                });
+                break;
+            } catch (Cancellation.Cancelled e) { throw e; }
+            catch (Exception e) {
+                log.warning("查询团队调试证书失败：" + e.getMessage());
+                options.certificatePrompt().ask(new Certificates.Decision(Certificates.Kind.FAILED,
+                        owner == null ? new HuaweiApi.Team(team, team.isBlank() ? "当前团队" : team) : owner,
+                        options.bundle(), List.of(), "无法确认已有证书和剩余名额，请核对登录账号、团队和网络。",
+                        "本次签名已暂停，未申请或删除证书。"));
+            }
+        }
         if (capability) step(38, "查询应用信息", () -> {
-            if (team.isEmpty()) team = api.team();
             app = api.app(team, options.bundle());
             if (app == null || !Json.string(app, "pureFlag").equals("1")) {
                 if (previous != null) throw new IOException("无法按原能力模式更新 Profile，请核对账号和应用");
@@ -259,31 +316,24 @@ final class SignPipeline {
             plan.requireGrantable();
         }
         Set<String> requested = new LinkedHashSet<>(plan.required());
-        if (previous == null) {
-            if (preserveIdentity) step(39, "核对团队调试证书", () -> {
-                if (team.isEmpty()) team = api.team();
-                if (api.findCertificate(team, "certName", "auto_debug_" + team + ".cer") != null)
-                    throw new AgentChecks.Stop("signing_refresh_required", "团队已有同名调试证书，替换可能影响其他应用",
-                            "优先指定原签名材料目录。替换证书前需备份并取得授权。", false);
-            });
-            step(40, "生成密钥对和 CSR", this::generateKeys);
-            step(52, "申请证书", () -> certificate(preserveIdentity));
-        } else {
-            requested.addAll(previous.allowed());
-            step(52, "确认原调试证书", () -> {
-                var cert = api.findCertificate(team, "certObjectId", certificateObject);
-                if (cert == null || Json.string(cert, "id").isBlank())
-                    throw new IOException("当前账号没有缓存对应的调试证书，未替换密钥或证书。请核对账号和签名材料");
-                certificateId = Json.string(cert, "id");
-            });
+        if (previous != null) requested.addAll(previous.allowed());
+        var entries = Certificates.inventory(options.state(), team, remote, certificateObject, identity, password);
+        boolean existing = saved != null || Files.exists(options.work().resolve("auto_debug_" + options.bundle() + ".p12"));
+        var selected = Certificates.choose(owner, options.bundle(), entries, certificateObject, existing, identity != null, options.certificatePrompt());
+        if (selected == null) createCertificate();
+        else {
+            identity = selected.local();
+            certificateId = selected.remote().id();
+            certificateObject = selected.remote().object();
+            log.info("复用调试证书 " + selected.remote().name() + "，未新增证书");
         }
         if (previous != null && previous.covers(udid)) step(64, "确认调试设备", () -> deviceId = api.deviceId(team, udid));
         else step(64, "注册调试设备", () -> deviceId = api.registerDevice(team, udid, options.deviceType()));
-        step(75, previous == null ? "创建调试 Profile" : "保留密钥和证书，更新调试 Profile", () -> provision(requested, cached, previous));
+        step(75, previous == null ? "创建调试 Profile" : "更新调试 Profile", () -> provision(requested));
         requestedAcls = requested;
     }
 
-    private void provision(Set<String> requested, JsonObject cached, HapPermissions.Profile previous) throws Exception {
+    private void provision(Set<String> requested) throws Exception {
         JsonObject payload = Json.object("certList", List.of(certificateId), "packageName", options.bundle(),
                 "deviceList", List.of(deviceId), "provisionName", capability ? "auto_" + options.bundle() : options.bundle(),
                 "aclPermissionList", requested);
@@ -304,16 +354,14 @@ final class SignPipeline {
         }
         JsonObject target = capability && response.has("provisionInfo") && response.get("provisionInfo").isJsonObject() ? response.getAsJsonObject("provisionInfo") : response;
         String url = Json.string(target, "provisionFileUrl"), id = Json.string(target, "id");
-        Path metadata = options.work().resolve("metadata.json");
         Path downloaded = Files.createTempFile(options.work(), "profile-", ".p7b");
-        boolean published = false;
         try {
             if (url.isEmpty()) throw new IOException("Profile 响应缺少下载地址");
             api.download(url, team, downloaded);
             var profile = HapPermissions.Profile.parse(Files.readAllBytes(downloaded));
             if (!profile.type().equals("debug") || !profile.bundle().equals(options.bundle()) || !profile.covers(udid))
                 throw new IOException("下载的调试 Profile 与包名或目标设备不匹配");
-            if (previous != null && (!profile.apl().equals(previous.apl()) || !profile.certificate().equals(previous.certificate())))
+            if (!identity.matches(profile) || previous != null && !profile.apl().equals(previous.apl()))
                 throw new IOException("新 Profile 的 APL 或调试证书发生变化，保留原缓存");
             checked = permissions.check(profile);
             checked.requireGrantable();
@@ -323,26 +371,18 @@ final class SignPipeline {
                     "下载的 Profile 缺少 ACL，未签名。请核对调试权限：" + String.join("、", missing),
                     "对照请求和返回的 ACL，核对权限定义与实际 APL。不要删权限或刷新证书。", false,
                     "apl", profile.apl(), "requested_acls", requested, "missing_acls", missing);
-            JsonObject updated;
-            if (cached != null) {
-                Files.copy(metadata, downloaded.resolveSibling(downloaded.getFileName() + ".previous.json"));
-                updated = cached.deepCopy();
-                p7b = downloaded;
-            } else {
-                p7b = options.work().resolve("auto_debug_" + options.bundle() + ".p7b");
-                Files.move(downloaded, p7b, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                updated = Json.object("bundle_name", options.bundle(), "p12_path", p12.toString(), "cer_path", cer.toString(),
-                        "team_id", team, "cert_object_id", certificateObject, "key_alias", Config.KEY_ALIAS,
-                        "requested_enable_capability", options.capability(), "enable_capability", capability);
-            }
-            updated.addProperty("creation_date", LocalDate.now().toString());
-            updated.addProperty("udid", udid);
-            updated.addProperty("p7b_path", p7b.toString());
-            Json.write(metadata, updated);
-            published = true;
-            profileRenewed = previous != null;
+            p7b = downloaded;
+            pendingMetadata = saved == null ? new JsonObject() : saved.deepCopy();
+            identityMetadata().entrySet().forEach(e -> pendingMetadata.add(e.getKey(), e.getValue()));
+            pendingMetadata.addProperty("bundle_name", options.bundle());
+            pendingMetadata.addProperty("requested_enable_capability", options.capability());
+            pendingMetadata.addProperty("enable_capability", capability);
+            pendingMetadata.addProperty("creation_date", LocalDate.now().toString());
+            pendingMetadata.addProperty("udid", udid);
+            pendingMetadata.addProperty("p7b_path", p7b.toString());
+            profileRenewed = previous != null && identity.matches(previous);
         } finally {
-            if (!published) Files.deleteIfExists(downloaded);
+            if (pendingMetadata == null) Files.deleteIfExists(downloaded);
             if (!id.isEmpty()) {
                 try { api.request("DELETE", Config.API_PROVISION_DELETE + "?" + Http.form(java.util.Map.of("id", id)), team, Json.object(), false); }
                 catch (Cancellation.Cancelled e) { throw e; }
@@ -361,8 +401,8 @@ final class SignPipeline {
         try {
             var tools = paths.toolchain();
             Processes.run(List.of(tools.java().toString(), "-jar", tools.signer().toString(), "sign-app", "-mode", "localSign",
-                    "-keyAlias", Config.KEY_ALIAS, "-keyPwd", password, "-appCertFile", cer.toString(), "-profileFile", p7b.toString(),
-                    "-inFile", options.hap().toString(), "-signAlg", Config.HAP_SIGN_ALG, "-keystoreFile", p12.toString(),
+                    "-keyAlias", Config.KEY_ALIAS, "-keyPwd", password, "-appCertFile", identity.certificate().toString(), "-profileFile", p7b.toString(),
+                    "-inFile", options.hap().toString(), "-signAlg", Config.HAP_SIGN_ALG, "-keystoreFile", identity.key().toString(),
                     "-keystorePwd", password, "-outFile", staged.toString(), "-compatibleVersion", Config.HAP_COMPATIBLE_VERSION, "-signCode", "1"),
                     Duration.ofMinutes(5), cancellation).requireSuccess("HAP 签名");
             cancellation.check();

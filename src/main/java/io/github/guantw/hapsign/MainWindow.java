@@ -254,7 +254,8 @@ final class MainWindow extends JFrame {
                 }
             }
             SignPipeline.Options options = new SignPipeline.Options(input, selectedBundle, "CN", "4", serial, "", state, state.resolve(selectedBundle), paths.output(),
-                    null, false, !install || selectedSettings.keepSignedHap(), install, reSign, false, false, false, definitions, selectedSettings.browserMode(), 0, 600);
+                    null, false, !install || selectedSettings.keepSignedHap(), install, reSign, false, false, false, definitions, selectedSettings.browserMode(), 0, 600,
+                    decision -> CertificateDialog.ask(this, decision));
             SignPipeline pipeline = new SignPipeline(paths, options, log, cancellation,
                     (percent, message) -> SwingUtilities.invokeLater(() -> { progress.setValue(percent); status.setText(message); }),
                     event -> SwingUtilities.invokeLater(() -> {
@@ -287,7 +288,15 @@ final class MainWindow extends JFrame {
                 catch (ExecutionException e) {
                     Throwable cause = e.getCause();
                     if (cause instanceof Cancellation.Cancelled) { status.setText("已取消"); progress.setValue(0); }
-                    else { status.setText("未能完成"); status.setForeground(new Color(0xB54646)); log.error(cause.getMessage()); if (!closeAfterCancel) showError(cause.getMessage()); }
+                    else {
+                        status.setText("未能完成");
+                        status.setForeground(new Color(0xB54646));
+                        String message = cause.getMessage();
+                        if (cause instanceof AgentChecks.Stop stop && stop.error.has("management_url"))
+                            message += "\n" + Certificates.GUIDE;
+                        log.error(message);
+                        if (!closeAfterCancel) showError(message);
+                    }
                 } finally {
                     worker = null; choose.setEnabled(true); check.setEnabled(true); clear.setEnabled(true); preferences.setEnabled(true); start.setEnabled(selected != null); cancel.setVisible(false);
                     permissions.setEnabled(true); resign.setEnabled(true);
@@ -355,7 +364,7 @@ final class MainWindow extends JFrame {
         catch (IOException e) { log.error("无法保存预览: " + e.getMessage()); }
     }
 
-    private static JLabel label(String text, int size, boolean bold, Color color) {
+    static JLabel label(String text, int size, boolean bold, Color color) {
         JLabel label = new JLabel(text); label.setFont(label.getFont().deriveFont(bold ? Font.BOLD : Font.PLAIN, size)); label.setForeground(color); return label;
     }
 

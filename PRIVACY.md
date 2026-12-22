@@ -20,8 +20,9 @@ HAP 包名、HAP 声明的待预授权权限、更新 Profile 时需要保留的
 设备 ID、应用 ID 以及 Profile 名称。HAP 文件正文、私钥和密钥库密码不会上传；
 HAP 签名在本机完成。
 
-程序会查询、创建和在必要时删除当前账号下的调试证书、设备记录及 Provision
-Profile。重复 UDID 会复用已有设备记录。用户应确认自己有权对相应账号、应用和设备
+程序查询当前团队的调试证书，经用户确认后才申请新证书，不删除证书。
+点击证书管理链接会在浏览器打开 `https://developer.huawei.com/consumer/cn/hdc-console`。
+程序还会注册调试设备、申请 Profile 并清理本次创建的远端 Profile。重复 UDID 会复用已有设备记录。用户应确认自己有权对相应账号、应用和设备
 执行这些操作。
 
 ## 本地保存
@@ -32,7 +33,8 @@ CLI 默认遵循应用配置，也可用参数或专用环境变量覆盖：
 - `<state-dir>/.token_cache.json`（默认 `signing_files/.token_cache.json`）：
   访问令牌、刷新令牌、JWT 和账号基本字段；
 - `<state-dir>/<bundle>/`（默认 `signing_files/<bundle>/`）：
-  私钥密钥库、CSR、证书、Profile 和缓存元数据，以及单独更新 Profile 时保留的旧 Profile 和元数据备份；
+  应用的 Profile、签名材料路径和更新前的备份，以及旧版生成的密钥和证书；
+- `<state-dir>/identities/` 保存新增的密钥库、CSR、证书和团队信息。同一团队的多个应用可引用同一份签名材料；
 - `signed_haps/`：可选保留的最后一个已签名 HAP；
 - `logs/hapsign.log*`：诊断日志；
 - `hapsign-config.json`：日志级别、保存位置和功能开关。
