@@ -170,6 +170,6 @@ CLI 改为显式子命令接口。旧调用不会被静默猜测或兼容转发�
 
 ## HAPSIGN-BREAKING-006
 
-`sign` 和 `deploy` 会先检查原签名身份，再查找同一状态目录下可复用的团队证书。`--refresh-signing` 只要求更新 Profile，`--refresh-token` 只要求重新登录。有效证书临期不换证。
+从 0.4.0 起，`sign` 和 `deploy` 会先检查原签名身份，再查找同一状态目录下可复用的团队证书。`--refresh-signing` 只要求更新 Profile，`--refresh-token` 只要求重新登录。有效证书临期不换证。
 
 自动化调用请检查 `doctor --json` 的 `features` 是否包含 `certificate_selection`。遇到证书决策时，展示 `error.certificates`、名额和官网入口，等待用户选择或授权后再传入 `--certificate-id ID` 或 `--create-certificate TEAM_ID`。详见[调试证书](../README.md#调试证书)。旧版材料继续原地使用，备份时请包含共享密钥和证书。

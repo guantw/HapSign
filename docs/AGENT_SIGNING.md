@@ -3,7 +3,7 @@
 本文描述 agent 如何在 Windows、Linux 和 macOS 上半自动完成 HAP 调试签名。账号
 密码、验证码和二次验证始终由用户在浏览器中完成；agent 不需要也不应读取这些信息。
 Java 应用包使用根目录的 `hapsign.cmd`（Windows）或 `./hapsign`（Linux/macOS）。
-源码构建后可用 `java -jar <build-dir>/hapsign-0.3.0.jar`，其余参数和结果相同。
+源码构建后可用 `java -jar <build-dir>/hapsign-0.4.0.jar`，其余参数和结果相同。
 
 ## 常用任务只执行一条命令
 

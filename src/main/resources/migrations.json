@@ -75,7 +75,7 @@
   },
   {
     "id": "HAPSIGN-BREAKING-006",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.4.0",
     "destructive": false,
     "decision": "accepted",
     "compatibility_strategy": "migration-only",

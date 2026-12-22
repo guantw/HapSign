@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.guantw</groupId>
   <artifactId>hapsign</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <name>HapSign</name>
   <description>HarmonyOS debug signing and installation desktop application and CLI</description>
   <properties>

@@ -88,9 +88,11 @@ hapsign deploy --hap app.hap --serial <serial> --json
 
 ### 调试证书
 
+**从 0.3.0 升级**　先用 `hapsign doctor --json` 记录 `paths.state_dir`，备份完整目录。新版继续使用原材料，换目录解压时请在设置里选择原目录，或传入 `--state-dir`。使用独立安装的 Agent Skill 时请同步更新。自动化脚本请查看[证书确认流程](docs/MIGRATIONS.md#hapsign-breaking-006)。
+
 同一包名优先沿用上次签名的证书和密钥。新应用在同一 `--state-dir` 内查找同团队的证书和匹配私钥，唯一可用时直接复用，每个应用单独申请 Profile。新密钥和证书放在 `identities/`，旧材料保留在原目录。备份或移动前请核对各应用的 `metadata.json` 引用，避免移除其他应用正在使用的密钥。
 
-需要选择、改用或新增证书时，GUI 和 CLI 展示团队、已有证书和名额。CLI 会停止并返回操作提示，`--json` 和 `--agent` 可读取 `error.certificates`、`used`、`limit` 和 `management_url`。
+需要选择、改用或新增证书时，GUI 和 CLI 展示团队、已有证书和名额。CLI 会停止并返回操作提示，`--json` 和 `--agent` 可读取 `error.certificates`、`error.used`、`error.limit` 和 `error.management_url`。
 
 - 确认证书后，在原命令追加 `--certificate-id ID`。更换密钥可能导致无法覆盖安装旧版本。
 - 仅在同意占用一个名额后，追加 `--create-certificate TEAM_ID`，团队 ID 取自本次提示。不要把它写入默认参数。
@@ -115,8 +117,8 @@ stderr 事件保持 `HAPSIGN_EVENT={...}` 格式，包含一次性地址、loopb
 ```sh
 ./mvnw verify
 ./mvnw package
-java -jar ~/.cache/hapsign/java-build/hapsign-0.3.0.jar --help
-java -jar ~/.cache/hapsign/java-build/hapsign-0.3.0.jar --gui
+java -jar ~/.cache/hapsign/java-build/hapsign-0.4.0.jar --help
+java -jar ~/.cache/hapsign/java-build/hapsign-0.4.0.jar --gui
 java scripts/Package.java --sdk-toolchains <SDK的toolchains目录> --output-dir <仓库外的新目录>
 ```
 
